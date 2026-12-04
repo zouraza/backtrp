@@ -339,7 +339,7 @@ membresRouter.get("/membres/:type", ah(async (req, res) => {
                 .filter((p) => !s || [p.nom, p.email, p.telephone, p.cin].some((v) => typeof v === "string" && v.toLocaleLowerCase().includes(s.toLocaleLowerCase())))
                 .sort((a, b) => String(a.nom ?? "").localeCompare(String(b.nom ?? "")));
             const ids = rows.map((p) => p.objectId);
-            const vehicules = await prisma.vehicule.findMany({ where: { proprietaireId: { in: ids } }, select: { proprietaireId: true, numero: true, _count: { select: { departures: { where: { date: { gte: since, lt: today() }, statut: { not: "ANNULE" } } } } } } });
+            const vehicules = (await findAllParse("CppTransportVehicule")).map((v) => ({ proprietaireId: typeof v.proprietaireId === "string" ? v.proprietaireId : v.proprietaire?.objectId, numero: String(v.numero ?? ""), _count: { departures: 0 } }));
             const parProprietaire = new Map();
             for (const v of vehicules)
                 if (v.proprietaireId)
