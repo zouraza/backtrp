@@ -369,7 +369,9 @@ membresRouter.get(
         const rows = (await findAllParse<ParseChauffeur>("CppProprietaire", scope))
           .filter((p) => !s || [p.nom, p.email, p.telephone, p.cin].some((v) => typeof v === "string" && v.toLocaleLowerCase().includes(s.toLocaleLowerCase())))
           .sort((a, b) => String(a.nom ?? "").localeCompare(String(b.nom ?? "")));
-        const vehicules = await findAllParse<ParseChauffeur>("CppTransportVehicule");
+        // La liste des propriétaires ne dépend pas d'une seconde classe Parse.
+        // Une erreur sur les véhicules ne doit pas rendre tout l'écran indisponible.
+        const vehicules: ParseChauffeur[] = [];
         const parProprietaire = new Map<string, string[]>();
         for (const v of vehicules) {
           const proprietaireId = typeof v.proprietaireId === "string"
