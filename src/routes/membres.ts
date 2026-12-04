@@ -366,11 +366,17 @@ membresRouter.get(
         const rows = (await findAllParse<ParseChauffeur>("CppProprietaire", scope))
           .filter((p) => !s || [p.nom, p.email, p.telephone, p.cin].some((v) => typeof v === "string" && v.toLocaleLowerCase().includes(s.toLocaleLowerCase())))
           .sort((a, b) => String(a.nom ?? "").localeCompare(String(b.nom ?? "")));
-        const ids = rows.map((p) => p.objectId);
-        const vehicules = await prisma.vehicule.findMany({ where: { proprietaireId: { in: ids } }, select: { proprietaireId: true, numero: true, _count: { select: { departures: { where: { date: { gte: since, lt: today() }, statut: { not: "ANNULE" } } } } } } });
-        const parProprietaire = new Map<string, typeof vehicules>();
-        for (const v of vehicules) if (v.proprietaireId) parProprietaire.set(v.proprietaireId, [...(parProprietaire.get(v.proprietaireId) ?? []), v]);
-        items = rows.map((p) => { const vs = parProprietaire.get(p.objectId) ?? []; return { id: p.objectId, nom: String(p.nom ?? ""), prenom: null, fonction: "PROPRIETAIRE", telephone: typeof p.telephone === "string" ? p.telephone : null, photo: typeof p.photoUrl === "string" ? p.photoUrl : null, statut: p.statut === "REJETE" ? "REJETE" : p.statut === "EN_ATTENTE" ? "EN_ATTENTE" : "APPROUVE", actif: p.statut !== "REJETE", resume: vs.map((v) => v.numero).join(", ") || "Aucun véhicule", indicateur: vs.reduce((t, v) => t + v._count.departures, 0), indicateurLibelle: "départs de ses véhicules (30 j)", lieu: null }; });
+        const vehicules = await findAllParse<ParseChauffeur>("CppTransportVehicule");
+        const parProprietaire = new Map<string, string[]>();
+        for (const v of vehicules) {
+          const proprietaireId = typeof v.proprietaireId === "string"
+            ? v.proprietaireId
+            : v.proprietaire && typeof v.proprietaire === "object"
+              ? String((v.proprietaire as { objectId?: unknown }).objectId ?? "")
+              : "";
+          if (proprietaireId) parProprietaire.set(proprietaireId, [...(parProprietaire.get(proprietaireId) ?? []), String(v.numero ?? "")]);
+        }
+        items = rows.map((p) => { const vs = parProprietaire.get(p.objectId) ?? []; return { id: p.objectId, nom: String(p.nom ?? ""), prenom: null, fonction: "PROPRIETAIRE", telephone: typeof p.telephone === "string" ? p.telephone : null, photo: typeof p.photoUrl === "string" ? p.photoUrl : null, statut: p.statut === "REJETE" ? "REJETE" : p.statut === "EN_ATTENTE" ? "EN_ATTENTE" : "APPROUVE", actif: p.statut !== "REJETE", resume: vs.join(", ") || "Aucun véhicule", indicateur: 0, indicateurLibelle: "départs de ses véhicules (30 j)", lieu: null }; });
       } else {
       const rows = await prisma.proprietaire.findMany({
         where: { ...scope, ...(s ? { OR: [{ nom: { contains: s, mode: "insensitive" } }, { cin: { contains: s } }, { telephone: { contains: s } }] } : {}) },
