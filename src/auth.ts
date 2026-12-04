@@ -34,10 +34,11 @@ declare global {
 export function setSession(res: Response, user: SessionUser, heures?: number) {
   const maxAge = heures ? heures * 60 * 60 * 1000 : MAX_AGE_MS;
   const token = jwt.sign(user, secret(), { expiresIn: maxAge / 1000 });
+  const httpsCookie = process.env.NODE_ENV === "production" || process.env.COOKIE_SECURE === "true";
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-    secure: process.env.NODE_ENV === "production",
+    sameSite: httpsCookie ? "none" : "lax",
+    secure: httpsCookie,
     maxAge,
   });
 }
