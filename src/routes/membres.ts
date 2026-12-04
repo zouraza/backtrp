@@ -354,6 +354,9 @@ membresRouter.get(
   "/membres/:type",
   ah(async (req, res) => {
     const { titulaire } = typeDe(req);
+    if (titulaire !== "PERSONNEL" && !isParseAuthConfigured()) {
+      throw new HttpError(503, "Configuration Parse manquante pour les membres.");
+    }
     const scope = titulaire === "PERSONNEL" ? {} : coopScope(req);
     const s = typeof req.query.search === "string" && req.query.search.trim() ? req.query.search.trim() : undefined;
     const f = typeof req.query.fonction === "string" && req.query.fonction ? req.query.fonction : undefined;
