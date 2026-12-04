@@ -1,0 +1,1 @@
+ALTER TYPE "OptionVoyageType" ADD VALUE 'ASSURANCE';

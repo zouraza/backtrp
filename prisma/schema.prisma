@@ -1,0 +1,2880 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  COOPERATIVE
+  AGENT
+  PROPRIETAIRE
+  ORGANISATION // gestionnaire de gare, régulateur (ATT), collectif de présidents…
+  PARTENAIRE // partenaire de services (assureur, Jovena, CNaPS…)
+}
+
+enum VehiculeStatut {
+  DISPONIBLE
+  EN_SERVICE
+  MAINTENANCE
+  HORS_SERVICE
+}
+
+enum DocumentType {
+  ASSURANCE
+  LICENCE
+  CARTE_GRISE
+  VISITE_TECHNIQUE
+}
+
+enum ProprietaireStatut {
+  EN_ATTENTE
+  APPROUVE
+  REJETE
+}
+
+enum ChauffeurStatut {
+  ACTIF
+  INACTIF
+}
+
+enum DepartureStatut {
+  PREVU
+  AFFECTE
+  PARTI
+  ANNULE
+}
+
+enum Jour {
+  LUN
+  MAR
+  MER
+  JEU
+  VEN
+  SAM
+  DIM
+}
+
+model Cooperative {
+  materiels                  Materiel[]
+  commandesMateriel          CommandeMateriel[]
+  id                         String             @id @default(cuid())
+  codeReferentiel            String?            @unique // ex. C-KOFIAM (référentiel de la gare d\'Amoronankona)
+  name                       String             @unique
+  type                       String?
+  address                    String?
+  phone                      String?
+  email                      String?
+  logoUrl                    String?
+  catalogId                  String?
+  idAdelya                   String?
+  // Profil V2
+  sigle                      String?
+  nif                        String?
+  stat                       String?
+  numeroAgrement             String?
+  dateCreation               DateTime?
+  responsableNom             String?
+  responsableTelephone       String?
+  siteWeb                    String?
+  description                String?
+  typesLignes                LigneType[]
+  // Vente en ligne (CPP PAY)
+  venteEnLigneActive         Boolean            @default(false)
+  conditionsAccepteesVersion Int?
+  conditionsAccepteesLe      DateTime?
+  conditionsAccepteesPar     String?
+  facebookUrl                String?
+  // Sécurité
+  mdpLongueurMin             Int                @default(8)
+  sessionHeures              Int                @default(12)
+  // Réseau CPP connecté (commission système facultative)
+  reseauCppActive            Boolean            @default(false)
+  reseauCppActiveLe          DateTime?
+  reseauCppActivePar         String?
+  // Réservations
+  reservationModesPaiement   ModeReglement[]    @default([ESPECES, MOBILE_MONEY, PAIEMENT_DIFFERE])
+  reservationDelaiHeures     Int                @default(24)
+  // Moyen de paiement (versements)
+  paiementMode               ModePaiement?
+  paiementOperateur          String? // MVola, Orange Money, Airtel Money ou banque
+  paiementNumero             String? // n° mobile money ou RIB / n° de compte
+  paiementTitulaire          String?
+  createdAt                  DateTime           @default(now())
+  updatedAt                  DateTime           @updatedAt
+
+  users              User[]
+  proprietaires      Proprietaire[]
+  vehicules          Vehicule[]
+  chauffeurs         Chauffeur[]
+  lignes             Ligne[]
+  itineraryTemplates ItineraryTemplate[]
+  departures         PlanningDeparture[]
+  manifests          Manifest[]
+  planningModels     PlanningModel[]
+  arrets             Arret[]
+  lignesReseau       LigneReseau[]
+  membresBureau      MembreBureau[]
+  cartesEpass        CarteEpass[]
+  demandesVersement  DemandeVersement[]
+  documentsMembres   MembreDocument[]
+  modelesVersement   ModeleVersement[]
+  commissions        Commission[]
+  rattachements      Rattachement[]
+  commissionsOrg     CommissionOrganisation[]
+  adhesionsService   AdhesionService[]
+  demandesService    DemandeService[]
+  payProduits        PayProduit[]
+  optionsVoyage      OptionVoyage[]
+  reservations       Reservation[]
+  agenda             MembreAgenda[]
+  demandesRetour     DemandeRetour[]
+  pointsVente        PointVente[]             @relation("pointVenteCooperative")
+  locations          LocationLocal[]          @relation("locationCooperative")
+}
+
+model User {
+  id                 String        @id @default(cuid())
+  username           String        @unique
+  passwordHash       String
+  role               Role
+  displayName        String?
+  mustChangePassword Boolean       @default(false)
+  actif              Boolean       @default(true)
+  derniereConnexion  DateTime?
+  cooperativeId      String?
+  cooperative        Cooperative?  @relation(fields: [cooperativeId], references: [id])
+  organisationId     String?
+  organisation       Organisation? @relation(fields: [organisationId], references: [id])
+  partenaireId       String?
+  partenaire         Partenaire?   @relation(fields: [partenaireId], references: [id])
+  proprietaire       Proprietaire?
+  createdAt          DateTime      @default(now())
+
+  @@index([cooperativeId])
+}
+
+model City {
+  id                  String        @id @default(cuid())
+  name                String        @unique
+  code                String        @unique // 3 lettres : TNR, FNR…
+  lat                 Float?
+  lng                 Float?
+  region              String? // Réseau : région administrative
+  actif               Boolean       @default(true)
+  origins             Ligne[]       @relation("origine")
+  destinations        Ligne[]       @relation("destination")
+  arrets              Arret[]
+  reseauDeparts       LigneReseau[] @relation("reseauDepart")
+  reseauArrivees      LigneReseau[] @relation("reseauArrivee")
+  reservationsDepart  Reservation[] @relation("resDepart")
+  reservationsArrivee Reservation[] @relation("resArrivee")
+}
+
+model TransportType {
+  id     String         @id @default(cuid())
+  name   String         @unique
+  models VehicleModel[]
+}
+
+model VehicleModel {
+  id              String               @id @default(cuid())
+  name            String               @unique
+  transportTypeId String
+  transportType   TransportType        @relation(fields: [transportTypeId], references: [id])
+  rangees         Int
+  placesParRangee Int[]
+  avant           String? // disposition avant : chauffeur + n passagers
+  capacite        Int
+  placesPremium   Int[]                @default([]) // n° de sièges « premium » (supplément tarifaire)
+  vehicules       Vehicule[]
+  templates       ItineraryTemplate[]
+  planningRoutes  PlanningModelRoute[]
+}
+
+model Proprietaire {
+  id                String             @id @default(cuid())
+  cooperativeId     String
+  cooperative       Cooperative        @relation(fields: [cooperativeId], references: [id])
+  nom               String
+  email             String?
+  telephone         String?
+  cin               String?
+  photoUrl          String?
+  adresse           String?
+  // Moyen de paiement (versements)
+  paiementMode      ModePaiement?
+  paiementOperateur String? // MVola, Orange Money, Airtel Money ou banque
+  paiementNumero    String? // n° mobile money ou RIB / n° de compte
+  paiementTitulaire String?
+  statut            ProprietaireStatut @default(EN_ATTENTE)
+  userId            String?            @unique
+  user              User?              @relation(fields: [userId], references: [id])
+  vehicules         Vehicule[]
+  createdAt         DateTime           @default(now())
+
+  @@index([cooperativeId])
+}
+
+model Vehicule {
+  materiels               Materiel[]
+  id                      String                @id @default(cuid())
+  cooperativeId           String
+  cooperative             Cooperative           @relation(fields: [cooperativeId], references: [id])
+  proprietaireId          String?
+  proprietaire            Proprietaire?         @relation(fields: [proprietaireId], references: [id])
+  numero                  String                @unique // immatriculation
+  typeActivite            LigneType? // taxi-brousse, taxi-be, bus du personnel… (regroupement du tableau de bord)
+  modeleId                String?
+  modele                  VehicleModel?         @relation(fields: [modeleId], references: [id])
+  placeMax                Int
+  statut                  VehiculeStatut        @default(DISPONIBLE)
+  photoAvantUrl           String?
+  photoArriereUrl         String?
+  photoInterieurUrl       String?
+  // Champs terminal embarqué : réservés Admin (jamais renvoyés aux autres rôles)
+  imei                    String?
+  wallet                  String?
+  // V2 — caractéristiques (facultatives)
+  marque                  String?
+  modeleCommercial        String?
+  annee                   Int?
+  couleur                 String?
+  energie                 String?
+  numeroChassis           String?
+  kilometrage             Int?
+  dateMiseEnService       DateTime?
+  // Options de confort (recherche de réservation)
+  clim                    Boolean               @default(false)
+  classe                  ClasseVehicule        @default(STANDARD)
+  confortPlus             Boolean               @default(false)
+  // Entité qui effectue les versements de ce véhicule
+  entiteVersement         EntiteVersement       @default(COOPERATIVE)
+  organisationVersementId String?
+  organisationVersement   Organisation?         @relation("versementVehicule", fields: [organisationVersementId], references: [id])
+  equipe                  VehiculeEquipe[]
+  photos                  VehiculePhoto[]
+  recensements            VehiculeRecensement[]
+  documentVersions        DocumentVersion[]
+  events                  VehiculeEvent[]
+  documents               DocumentVehicule[]
+  departures              PlanningDeparture[]
+  manifests               Manifest[]
+  createdAt               DateTime              @default(now())
+  updatedAt               DateTime              @updatedAt
+
+  @@index([cooperativeId])
+}
+
+model DocumentVehicule {
+  id           String       @id @default(cuid())
+  vehiculeId   String
+  vehicule     Vehicule     @relation(fields: [vehiculeId], references: [id], onDelete: Cascade)
+  type         DocumentType
+  numero       String?
+  dateDebut    DateTime?
+  dateValidite DateTime
+  fichierUrl   String?
+
+  @@unique([vehiculeId, type])
+}
+
+model Chauffeur {
+  id                String            @id @default(cuid())
+  codeReferentiel   String?           @unique // ex. CH-0018 (référentiel de la gare)
+  cooperativeId     String
+  cooperative       Cooperative       @relation(fields: [cooperativeId], references: [id])
+  nom               String
+  prenom            String?
+  telephone         String?
+  categoriePermis   String?
+  numeroPermis      String?
+  fonction          FonctionChauffeur @default(CHAUFFEUR)
+  cin               String?
+  adresse           String?
+  photo             String?
+  dateEmbauche      DateTime?
+  // Moyen de paiement (versements)
+  paiementMode      ModePaiement?
+  paiementOperateur String? // MVola, Orange Money, Airtel Money ou banque
+  paiementNumero    String? // n° mobile money ou RIB / n° de compte
+  paiementTitulaire String?
+
+  statut     ChauffeurStatut     @default(ACTIF)
+  equipes    VehiculeEquipe[]
+  departures PlanningDeparture[]
+  manifests  Manifest[]
+  createdAt  DateTime            @default(now())
+
+  @@index([cooperativeId])
+}
+
+model CatalogProduct {
+  id      String  @id @default(cuid())
+  payId   String? @unique
+  name    String // "TANA - FIANARANTSOA"
+  code    String // "TNR → FNR"
+  price   Int // Ariary
+  tvaRate Float   @default(0)
+  active  Boolean @default(true)
+  lignes  Ligne[]
+}
+
+model Ligne {
+  id               String               @id @default(cuid())
+  cooperativeId    String
+  cooperative      Cooperative          @relation(fields: [cooperativeId], references: [id])
+  catalogProductId String
+  catalogProduct   CatalogProduct       @relation(fields: [catalogProductId], references: [id])
+  origineId        String
+  origine          City                 @relation("origine", fields: [origineId], references: [id])
+  destinationId    String
+  destination      City                 @relation("destination", fields: [destinationId], references: [id])
+  distanceKm       Int
+  color            String? // pastille dans le planning
+  templates        ItineraryTemplate[]
+  departures       PlanningDeparture[]
+  manifests        Manifest[]
+  planningRoutes   PlanningModelRoute[]
+
+  @@unique([cooperativeId, catalogProductId])
+  @@index([cooperativeId])
+}
+
+model ItineraryTemplate {
+  id            String              @id @default(cuid())
+  cooperativeId String
+  cooperative   Cooperative         @relation(fields: [cooperativeId], references: [id])
+  ligneId       String
+  ligne         Ligne               @relation(fields: [ligneId], references: [id])
+  modeleId      String?
+  modele        VehicleModel?       @relation(fields: [modeleId], references: [id])
+  heure         String? // "07:00"
+  quotaSemaine  Int
+  quotaWeekend  Int                 @default(0)
+  jours         Jour[]
+  departures    PlanningDeparture[]
+
+  @@unique([cooperativeId, ligneId])
+}
+
+model PlanningDeparture {
+  id              String                @id @default(cuid())
+  cooperativeId   String
+  cooperative     Cooperative           @relation(fields: [cooperativeId], references: [id])
+  templateId      String?
+  template        ItineraryTemplate?    @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  ligneId         String
+  ligne           Ligne                 @relation(fields: [ligneId], references: [id])
+  date            DateTime              @db.Date
+  heure           String?
+  slot            Int                   @default(1) // n° du départ sur la journée pour cette ligne
+  vehiculeId      String?
+  vehicule        Vehicule?             @relation(fields: [vehiculeId], references: [id])
+  chauffeurId     String?
+  chauffeur       Chauffeur?            @relation(fields: [chauffeurId], references: [id])
+  statut          DepartureStatut       @default(PREVU)
+  planningModelId String? // V2 : départ issu d'un modèle de planning
+  planningModel   PlanningModel?        @relation(fields: [planningModelId], references: [id], onDelete: SetNull)
+  reservations    Reservation[]
+  places          ReservationPassager[]
+  manifeste       Manifest?
+  versement       DemandeVersement?
+  annuleMotif     String?
+  annulePar       String?
+  clotureLe       DateTime?
+
+  @@unique([cooperativeId, ligneId, date, slot])
+  @@index([cooperativeId, date])
+}
+
+model Manifest {
+  id             String             @id @default(cuid())
+  numero         String             @unique
+  cooperativeId  String
+  cooperative    Cooperative        @relation(fields: [cooperativeId], references: [id])
+  vehiculeId     String
+  vehicule       Vehicule           @relation(fields: [vehiculeId], references: [id])
+  chauffeurId    String
+  chauffeur      Chauffeur          @relation(fields: [chauffeurId], references: [id])
+  ligneId        String
+  ligne          Ligne              @relation(fields: [ligneId], references: [id])
+  manifoldDay    DateTime           @db.Date
+  rotation       Int                @default(1)
+  departureDate  DateTime
+  passengerCount Int
+  agentId        String?
+  quitus         Quitus?
+  // V2 : départ, ordre de mission figé, partage
+  departureId    String?            @unique
+  departure      PlanningDeparture? @relation(fields: [departureId], references: [id])
+  contenu        Json               @default("{}")
+  jeton          String?            @unique // lien de partage (WhatsApp) et QR
+  creePar        String?
+  createdAt      DateTime           @default(now())
+  versement      DemandeVersement?
+
+  @@unique([vehiculeId, manifoldDay, rotation])
+  @@index([cooperativeId, manifoldDay])
+}
+
+model Quitus {
+  id               String          @id @default(cuid())
+  numero           String          @unique
+  manifestId       String          @unique
+  manifest         Manifest        @relation(fields: [manifestId], references: [id], onDelete: Cascade)
+  agentId          String?
+  documentsChecked Json
+  physicalChecks   Json            @default("[]")
+  customChecks     Json            @default("[]")
+  createdAt        DateTime        @default(now())
+  // V2 : demande de quitus traitée par l'ATT
+  cooperativeId    String?
+  vehiculeId       String?
+  statut           QuitusStatut    @default(A_CONTROLER)
+  demandeId        String?         @unique
+  demande          DemandeService? @relation(fields: [demandeId], references: [id])
+  jeton            String?         @unique
+  valideLe         DateTime?
+  validePar        String?
+  motifRefus       String?
+}
+
+/**
+ * ------------------------------------------------------------------
+ */
+/**
+ * Planning V2 : modèles de planning mensuels (docs/PLANNING-V2.md)
+ */
+/**
+ * ------------------------------------------------------------------
+ */
+
+model PlanningModel {
+  id            String               @id @default(cuid())
+  cooperativeId String
+  cooperative   Cooperative          @relation(fields: [cooperativeId], references: [id])
+  nom           String
+  description   String?
+  actif         Boolean              @default(true)
+  routes        PlanningModelRoute[]
+  departures    PlanningDeparture[]
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  @@unique([cooperativeId, nom])
+}
+
+model PlanningModelRoute {
+  id              String              @id @default(cuid())
+  planningModelId String
+  planningModel   PlanningModel       @relation(fields: [planningModelId], references: [id], onDelete: Cascade)
+  ligneId         String
+  ligne           Ligne               @relation(fields: [ligneId], references: [id])
+  vehicleModelId  String
+  vehicleModel    VehicleModel        @relation(fields: [vehicleModelId], references: [id])
+  slots           PlanningModelSlot[]
+
+  @@unique([planningModelId, ligneId])
+}
+
+model PlanningModelSlot {
+  id      String             @id @default(cuid())
+  routeId String
+  route   PlanningModelRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  jour    Jour
+  heure   String // "HH:MM"
+
+  @@unique([routeId, jour, heure])
+}
+
+/**
+ * ------------------------------------------------------------------
+ */
+/**
+ * Véhicules V2 : fiche complète (docs/VEHICULES-V2.md)
+ */
+/**
+ * ------------------------------------------------------------------
+ */
+
+enum EquipeRole {
+  TITULAIRE
+  SUPPLEANT
+  AIDE
+}
+
+enum PhotoType {
+  AVANT
+  ARRIERE
+  COTE_GAUCHE
+  COTE_DROIT
+  INTERIEUR
+  AUTRE
+}
+
+enum EtatGeneral {
+  BON
+  MOYEN
+  MAUVAIS
+}
+
+enum DocumentTypeV2 {
+  ASSURANCE
+  LICENCE
+  CARTE_GRISE
+  VISITE_TECHNIQUE
+  AUTRE
+}
+
+model VehiculeEquipe {
+  id          String     @id @default(cuid())
+  vehiculeId  String
+  vehicule    Vehicule   @relation(fields: [vehiculeId], references: [id], onDelete: Cascade)
+  role        EquipeRole
+  chauffeurId String?
+  chauffeur   Chauffeur? @relation(fields: [chauffeurId], references: [id])
+  nom         String?
+  telephone   String?
+  depuis      DateTime   @default(now())
+
+  @@index([vehiculeId])
+}
+
+model VehiculePhoto {
+  id         String    @id @default(cuid())
+  vehiculeId String
+  vehicule   Vehicule  @relation(fields: [vehiculeId], references: [id], onDelete: Cascade)
+  type       PhotoType
+  fichier    String    @unique
+  legende    String?
+  principale Boolean   @default(false)
+  auteurId   String?
+  createdAt  DateTime  @default(now())
+
+  @@index([vehiculeId])
+}
+
+model VehiculeRecensement {
+  id           String      @id @default(cuid())
+  vehiculeId   String
+  vehicule     Vehicule    @relation(fields: [vehiculeId], references: [id], onDelete: Cascade)
+  date         DateTime
+  lieu         String?
+  kilometrage  Int?
+  etatGeneral  EtatGeneral
+  controles    Json        @default("[]")
+  observations String?
+  agentId      String?
+  agentNom     String?
+  createdAt    DateTime    @default(now())
+
+  @@index([vehiculeId, date])
+}
+
+model DocumentVersion {
+  id           String         @id @default(cuid())
+  vehiculeId   String
+  vehicule     Vehicule       @relation(fields: [vehiculeId], references: [id], onDelete: Cascade)
+  type         DocumentTypeV2
+  libelle      String?
+  version      Int
+  numero       String?
+  origine      String?
+  dateEmission DateTime?
+  dateDebut    DateTime?
+  dateValidite DateTime?
+  fichier      String?        @unique
+  commentaire  String?
+  auteurId     String?
+  auteurNom    String?
+  createdAt    DateTime       @default(now())
+
+  @@unique([vehiculeId, type, version])
+}
+
+model VehiculeEvent {
+  id         String   @id @default(cuid())
+  vehiculeId String
+  vehicule   Vehicule @relation(fields: [vehiculeId], references: [id], onDelete: Cascade)
+  type       String
+  message    String
+  auteurNom  String?
+  createdAt  DateTime @default(now())
+
+  @@index([vehiculeId, createdAt])
+}
+
+/**
+ * ------------------------------------------------------------------
+ */
+/**
+ * Réseau : villes, arrêts, lignes (aller / retour), zones tarifaires
+ */
+/**
+ * ------------------------------------------------------------------
+ */
+
+enum ArretType {
+  GARE_ROUTIERE
+  ARRET
+  PARKING
+  POINT_DE_VENTE
+}
+
+enum LigneType {
+  TAXI_BROUSSE
+  TAXI_BE
+  BUS_PERSONNEL
+  NAVETTE
+  AUTRE
+}
+
+enum Sens {
+  ALLER
+  RETOUR
+}
+
+model Arret {
+  materiels     Materiel[]
+  id            String         @id @default(cuid())
+  cityId        String
+  city          City           @relation(fields: [cityId], references: [id])
+  nom           String
+  code          String?
+  type          ArretType      @default(ARRET)
+  typesLignes   LigneType[]    @default([]) // activités desservies (taxi-brousse…)
+  lat           Float
+  lng           Float
+  adresse       String?
+  actif         Boolean        @default(true)
+  cooperativeId String? // null = arrêt commun au réseau (créé par l'admin)
+  cooperative   Cooperative?   @relation(fields: [cooperativeId], references: [id])
+  passages      LigneArret[]
+  payProduits   PayProduit[]
+  organisations Organisation[]
+  membresBureau MembreBureau[]
+  montees       Reservation[]  @relation("resMontee")
+  descentes     Reservation[]  @relation("resDescente")
+  createdAt     DateTime       @default(now())
+
+  @@unique([cityId, nom])
+  @@index([cityId])
+}
+
+model LigneReseau {
+  id                String          @id @default(cuid())
+  cooperativeId     String
+  cooperative       Cooperative     @relation(fields: [cooperativeId], references: [id])
+  code              String
+  nom               String
+  libelleCourt      String          @default("") // « VILLE DEP. -> VILLE ARR. » (10 + 10 caractères)
+  supplementPremium Int             @default(0) // Ar en plus pour une place premium
+  type              LigneType
+  typeAutre         String? // libellé si type = AUTRE
+  couleur           String          @default("#d61f26")
+  actif             Boolean         @default(true)
+  villeDepartId     String
+  villeDepart       City            @relation("reseauDepart", fields: [villeDepartId], references: [id])
+  villeArriveeId    String
+  villeArrivee      City            @relation("reseauArrivee", fields: [villeArriveeId], references: [id])
+  distanceKm        Int?
+  dureeMinutes      Int?
+  retourActif       Boolean         @default(true) // faux : ligne exploitée en aller seulement
+  demandesRetour    DemandeRetour[]
+  venteEnLigne      Boolean         @default(false)
+  arrets            LigneArret[]
+  zones             ZoneTarifaire[]
+  matrice           TarifMatrice[]
+  payProduits       PayProduit[]
+  reservations      Reservation[]
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@unique([cooperativeId, code])
+  @@index([cooperativeId])
+}
+
+model ZoneTarifaire {
+  id              String         @id @default(cuid())
+  ligneId         String
+  ligne           LigneReseau    @relation(fields: [ligneId], references: [id], onDelete: Cascade)
+  nom             String
+  ordre           Int
+  couleur         String?
+  tarifStandard   Int // Ariary
+  tarifMin        Int
+  tarifMax        Int
+  arrets          LigneArret[]
+  matriceDeparts  TarifMatrice[] @relation("zoneDepart")
+  matriceArrivees TarifMatrice[] @relation("zoneArrivee")
+  payDeparts      PayProduit[]   @relation("payZoneDepart")
+  payArrivees     PayProduit[]   @relation("payZoneArrivee")
+
+  @@unique([ligneId, nom])
+}
+
+model LigneArret {
+  id           String         @id @default(cuid())
+  ligneId      String
+  ligne        LigneReseau    @relation(fields: [ligneId], references: [id], onDelete: Cascade)
+  sens         Sens
+  ordre        Int
+  arretId      String
+  arret        Arret          @relation(fields: [arretId], references: [id])
+  distanceKm   Float? // depuis le premier arrêt du sens
+  tempsMinutes Int? // depuis le premier arrêt du sens
+  zoneId       String?
+  zone         ZoneTarifaire? @relation(fields: [zoneId], references: [id], onDelete: SetNull)
+
+  @@unique([ligneId, sens, ordre])
+  @@unique([ligneId, sens, arretId])
+}
+
+/**
+ * ------------------------------------------------------------------
+ */
+/**
+ * Coopérative V2 : versements, commissions, conditions de vente
+ */
+/**
+ * ------------------------------------------------------------------
+ */
+
+enum Beneficiaire {
+  PROPRIETAIRE
+  COOPERATIVE
+  CHAUFFEUR
+}
+
+enum ModePaiement {
+  ESPECES
+  MOBILE_MONEY
+  VIREMENT
+}
+
+enum Frequence {
+  PAR_DEPART
+  JOURNALIER
+  HEBDOMADAIRE
+  MENSUEL
+}
+
+model ModeleVersement {
+  id                         String         @id @default(cuid())
+  cooperativeId              String
+  cooperative                Cooperative    @relation(fields: [cooperativeId], references: [id])
+  nom                        String
+  beneficiaire               Beneficiaire
+  mode                       ModePaiement
+  operateur                  String? // MVola, Orange Money, Airtel Money, banque…
+  frequence                  Frequence
+  jour                       Int? // jour de la semaine (1-7) ou du mois (1-31)
+  delaiJours                 Int            @default(0)
+  minimum                    Int? // montant minimum de versement (Ar)
+  commentaire                String?
+  parDefaut                  Boolean        @default(false)
+  actif                      Boolean        @default(true)
+  // Commissions prélevées sur la recette avant versement : clés « CANAL:GUICHET », « ORG:<id> »…
+  deductions                 String[]       @default([])
+  // Part du chauffeur et versements directs par le système
+  partChauffeurMode          CommissionMode @default(POURCENTAGE)
+  partChauffeurValeur        Float          @default(0)
+  versementChauffeurActif    Boolean        @default(false)
+  versementProprietaireActif Boolean        @default(false)
+  createdAt                  DateTime       @default(now())
+
+  @@unique([cooperativeId, nom])
+}
+
+enum CommissionType {
+  GUICHET
+  REVENDEUR_GARE
+  COOPERATIVE
+  EN_LIGNE
+  RESEAU_CPP
+}
+
+enum CommissionMode {
+  POURCENTAGE
+  MONTANT_FIXE
+}
+
+enum CanalVente {
+  GARE
+  EN_LIGNE
+  TOUS
+}
+
+model Commission {
+  id             String         @id @default(cuid())
+  cooperativeId  String
+  cooperative    Cooperative    @relation(fields: [cooperativeId], references: [id])
+  type           CommissionType
+  mode           CommissionMode
+  valeur         Float
+  canal          CanalVente
+  actif          Boolean        @default(true)
+  obligatoire    Boolean        @default(true) // commission système : sinon activable par la coopérative (réseau CPP)
+  deduiteRecette Boolean        @default(true) // commission coopérative : retenue sur la recette ou réglée ensuite par le propriétaire / chauffeur
+  modifiePar     String?
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([cooperativeId, type])
+}
+
+model ConditionsVente {
+  id        String   @id @default(cuid())
+  version   Int      @unique
+  titre     String
+  contenu   String
+  publieLe  DateTime @default(now())
+  publiePar String?
+}
+
+/**
+ * ------------------------------------------------------------------
+ */
+/**
+ * Matrice tarifaire zone de départ → zone d'arrivée
+ */
+/**
+ * ------------------------------------------------------------------
+ */
+
+model TarifMatrice {
+  id              String        @id @default(cuid())
+  ligneId         String
+  ligne           LigneReseau   @relation(fields: [ligneId], references: [id], onDelete: Cascade)
+  zoneDepartId    String
+  zoneDepart      ZoneTarifaire @relation("zoneDepart", fields: [zoneDepartId], references: [id], onDelete: Cascade)
+  zoneArriveeId   String
+  zoneArrivee     ZoneTarifaire @relation("zoneArrivee", fields: [zoneArriveeId], references: [id], onDelete: Cascade)
+  prixEnfant      Int // = minimum
+  prixStandard    Int
+  prixHauteSaison Int // = maximum
+
+  @@unique([ligneId, zoneDepartId, zoneArriveeId])
+}
+
+/**
+ * ------------------------------------------------------------------
+ */
+/**
+ * CPP PAY : catégories de vente et produits publiés
+ */
+/**
+ * ------------------------------------------------------------------
+ */
+
+enum TypePrix {
+  ENFANT
+  STANDARD
+  HAUTE_SAISON
+}
+
+model CategorieVente {
+  id        String    @id @default(cuid())
+  nom       String    @unique
+  typePrix  TypePrix
+  couleur   String?
+  dateDebut DateTime?
+  dateFin   DateTime?
+  ordre     Int       @default(0)
+  actif     Boolean   @default(true)
+}
+
+enum PayStatut {
+  PUBLIE
+  RETIRE
+}
+
+model PayProduit {
+  id                 String        @id @default(cuid())
+  cooperativeId      String
+  cooperative        Cooperative   @relation(fields: [cooperativeId], references: [id])
+  ligneId            String
+  ligne              LigneReseau   @relation(fields: [ligneId], references: [id], onDelete: Cascade)
+  gareDepartId       String
+  gareDepart         Arret         @relation(fields: [gareDepartId], references: [id])
+  zoneDepartId       String
+  zoneDepart         ZoneTarifaire @relation("payZoneDepart", fields: [zoneDepartId], references: [id], onDelete: Cascade)
+  zoneArriveeId      String
+  zoneArrivee        ZoneTarifaire @relation("payZoneArrivee", fields: [zoneArriveeId], references: [id], onDelete: Cascade)
+  code               String        @unique
+  libelle            String
+  libelleCourt       String        @default("") // affichage caisse / ticket (24 caractères max)
+  libelleCourtManuel Boolean       @default(false) // saisi par la coopérative : conservé à la republication
+  libelleCourtAuto   String        @default("") // libellé court généré (rétabli quand on annule la personnalisation)
+  description        String        @default("") // détail concaténé (type, ligne, trajet, zones, distance, durée, coopérative)
+  prixEnfant         Int
+  prixStandard       Int
+  prixHauteSaison    Int
+  statut             PayStatut     @default(PUBLIE)
+  version            Int           @default(1)
+  publieLe           DateTime      @default(now())
+
+  @@unique([ligneId, zoneDepartId, zoneArriveeId])
+  @@index([cooperativeId, statut])
+}
+
+/**
+ * ------------------------------------------------------------------
+ */
+/**
+ * Organisations : gares, régulateurs, collectifs (docs/ORGANISATIONS.md)
+ */
+/**
+ * ------------------------------------------------------------------
+ */
+
+enum OrganisationType {
+  GARE
+  REGULATEUR
+  COLLECTIF
+  AUTRE
+}
+
+model Organisation {
+  articlesMaterielVendus ArticleMateriel[]        @relation("vendeurMateriel")
+  materiels              Materiel[]               @relation("materielOrganisation")
+  commandesMateriel      CommandeMateriel[]       @relation("commandeOrganisation")
+  ventesMateriel         CommandeMateriel[]       @relation("commandeVendeur")
+  id                     String                   @id @default(cuid())
+  nom                    String                   @unique
+  sigle                  String?
+  type                   OrganisationType
+  typesActivite          LigneType[]              @default([]) // activités dont elle est l'entité de rattachement (billetterie) ; vide = toutes
+  description            String?
+  telephone              String?
+  email                  String?
+  arretId                String? // gare physique (type GARE)
+  arret                  Arret?                   @relation(fields: [arretId], references: [id])
+  actif                  Boolean                  @default(true)
+  logo                   String?
+  // Mon espace : fiche technique
+  adresse                String?
+  siteWeb                String?
+  facebookUrl            String?
+  nif                    String?
+  stat                   String?
+  responsableNom         String?
+  responsableTelephone   String?
+  paiementMode           ModePaiement?
+  paiementOperateur      String?
+  paiementNumero         String?
+  paiementTitulaire      String?
+  users                  User[]
+  rattachements          Rattachement[]
+  commissions            CommissionOrganisation[]
+  demandesIntermediaire  DemandeService[]
+  demandesCaisse         DemandeService[]         @relation("caisseDemande")
+  vehiculesVersement     Vehicule[]               @relation("versementVehicule")
+  accords                AccordDistribution[]     @relation("accordOrganisation")
+  accordsMandataire      AccordDistribution[]     @relation("accordMandataire")
+  operationsBeneficiaire OperationService[]       @relation("beneficiaireOperation")
+  maisonMereId           String? // organisation qui détient celle-ci (ex. G2TP détient la gare d'Amoronankona)
+  maisonMere             Organisation?            @relation("groupeOrganisation", fields: [maisonMereId], references: [id])
+  filiales               Organisation[]           @relation("groupeOrganisation")
+  createdAt              DateTime                 @default(now())
+  demandeRetours         DemandeRetour[]
+  niveaux                String[]                 @default([]) // niveaux du bâtiment (gare) : « Niveau 1 », « Niveau 2 »…
+  partenaireServices     Partenaire?              @relation("servicesOrganisation") // services proposés par l'organisation (la gare, comme un partenaire)
+  typesLocal             TypeLocal[]
+  locaux                 Local[]
+  locationsGare          LocationLocal[]          @relation("locationGare")
+  locationsOccupant      LocationLocal[]          @relation("locationOrganisation")
+  pointsVente            PointVente[]             @relation("pointVenteOrganisation")
+  pointsVenteHeberges    PointVente[]             @relation("pointVenteGare")
+}
+
+model Rattachement {
+  id             String       @id @default(cuid())
+  cooperativeId  String
+  cooperative    Cooperative  @relation(fields: [cooperativeId], references: [id])
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  depuis         DateTime     @default(now())
+
+  @@unique([cooperativeId, organisationId])
+}
+
+/**
+ * Commission fixée par une organisation : par défaut (cooperativeId nul) ou pour une coopérative rattachée.
+ */
+model CommissionOrganisation {
+  id             String         @id @default(cuid())
+  organisationId String
+  organisation   Organisation   @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  cooperativeId  String?
+  cooperative    Cooperative?   @relation(fields: [cooperativeId], references: [id])
+  libelle        String
+  mode           CommissionMode
+  valeur         Float
+  canal          CanalVente     @default(TOUS)
+  actif          Boolean        @default(true)
+  obligatoire    Boolean        @default(true)
+  modifiePar     String?
+  updatedAt      DateTime       @updatedAt
+
+  @@index([organisationId])
+}
+
+/**
+ * ------------------------------------------------------------------
+ */
+/**
+ * Services partenaires (docs/SERVICES.md)
+ */
+/**
+ * ------------------------------------------------------------------
+ */
+
+enum PartenaireCategorie {
+  CARBURANT
+  ASSURANCE
+  BANQUE
+  SANTE
+  ADMINISTRATIF
+  LOISIRS
+  AUTRE
+  COLIS
+  RH
+  CONTROLE_TECHNIQUE
+}
+
+enum DureeUnite {
+  JOURS
+  MOIS
+  ANNEES
+}
+
+enum OperationType {
+  SOUSCRIPTION
+  RESILIATION
+  DEMANDE
+  DECLARATION
+  RENDEZ_VOUS
+}
+
+enum CibleService {
+  COOPERATIVE
+  CHAUFFEUR
+  PROPRIETAIRE
+  VEHICULE
+  MEMBRE // membre de bureau (guichetier, admin coop, bagagiste, revendeur…)
+}
+
+enum Periodicite {
+  UNIQUE
+  MENSUELLE
+  TRIMESTRIELLE
+  ANNUELLE
+}
+
+enum AdhesionStatut {
+  BROUILLON // lecture des conditions et dépôt des pièces
+  EN_ATTENTE_SIGNATURE
+  EN_ATTENTE_VALIDATION // signée, en attente de validation par le partenaire
+  ACTIVE
+  REJETEE
+  SUSPENDUE
+  RESILIEE
+}
+
+enum ModePaiementService {
+  EN_LIGNE // CPP PAY
+  CAISSE_GARE // point de paiement (caisse de gare)
+  POINT_VENTE // point de vente du partenaire (TPE CPP PAY)
+}
+
+enum AuteurRole {
+  COOPERATIVE
+  PARTENAIRE
+  ADMIN
+}
+
+enum CibleDocument {
+  VEHICULE
+  CHAUFFEUR
+  PROPRIETAIRE
+  COOPERATIVE
+  MEMBRE
+  PARTENAIRE // documents du partenaire lui-même (agrément, NIF…)
+  ORGANISATION // documents de l'organisation (autorisation d'exploitation de gare…)
+  PERSONNEL // personnel d'un partenaire ou d'une organisation (CIN, contrat de travail…)
+}
+
+enum FonctionChauffeur {
+  CHAUFFEUR
+  RECEVEUR
+}
+
+enum FonctionBureau {
+  GUICHETIER
+  ADMIN_COOP
+  BAGAGISTE
+  REVENDEUR_PANERA
+  AUTRE
+}
+
+enum UsageSens {
+  COUT // payé par la coopérative (ex. 200 Ar par ticket)
+  REVENU // gagné par la coopérative (ex. 500 Ar par colis reçu en point de retrait)
+}
+
+enum TitulaireEpass {
+  VEHICULE
+  PROPRIETAIRE
+  CHAUFFEUR
+  MEMBRE
+  PERSONNEL
+}
+
+enum EpassAction {
+  EMISSION
+  PERTE
+}
+
+enum EpassStatut {
+  ACTIVE
+  SUSPENDUE
+  PERDUE
+  REMPLACEE
+}
+
+enum CanalSignature {
+  SMS
+  EMAIL
+}
+
+enum DemandeStatut {
+  SOUMISE
+  EN_COURS
+  VALIDEE
+  REJETEE
+  ANNULEE
+}
+
+enum PaiementStatut {
+  GRATUIT
+  A_PAYER
+  PAYE
+  REVERSE
+}
+
+model Partenaire {
+  materiels            Materiel[]
+  commandesMateriel    CommandeMateriel[]
+  id                   String                 @id @default(cuid())
+  code                 String                 @unique // CPP_RELAIS, JOVENA, ASSURANCE, CNAPS, MUTUELLE_SANTE, CUA…
+  nom                  String
+  categorie            PartenaireCategorie
+  typesActivite        LigneType[]            @default([]) // activités concernées ; vide = toutes
+  description          String?
+  contact              String?
+  couleur              String                 @default("#d61f26")
+  conditionsGenerales  String
+  conditionsVersion    Int                    @default(1)
+  reglement            String? // règlement du service
+  photo                String? // fichier image (uploads)
+  logo                 String? // logo du partenaire (uploads)
+  piecesAdhesion       Json                   @default("[]") // [{nom, description, obligatoire}]
+  validationAdhesion   Boolean                @default(true) // l'adhésion signée doit être validée par le partenaire
+  siteExterne          String? // ex. https://relais.cpp-system.com (prestations définies sur la plateforme du partenaire)
+  // Mon espace : fiche technique
+  telephone            String?
+  email                String?
+  adresse              String?
+  siteWeb              String?
+  facebookUrl          String?
+  nif                  String?
+  stat                 String?
+  responsableNom       String?
+  responsableTelephone String?
+  paiementMode         ModePaiement?
+  paiementOperateur    String?
+  paiementNumero       String?
+  paiementTitulaire    String?
+  pointsVente          PointVente[]
+  actif                Boolean                @default(true)
+  operations           OperationService[]
+  adhesions            AdhesionService[]
+  demandes             DemandeService[]
+  offres               OffrePartenaire[]
+  users                User[]
+  formulaires          FormulairePartenaire[]
+  cagnotte             CagnotteMouvement[]
+  accords              AccordDistribution[]
+  organisationId       String?                @unique // services d'une organisation (ex. la gare) : l'organisation les présente comme un partenaire
+  organisation         Organisation?          @relation("servicesOrganisation", fields: [organisationId], references: [id])
+  locations            LocationLocal[]        @relation("locationPartenaire")
+  createdAt            DateTime               @default(now())
+}
+
+model OperationService {
+  id                         String                @id @default(cuid())
+  partenaireId               String
+  partenaire                 Partenaire            @relation(fields: [partenaireId], references: [id], onDelete: Cascade)
+  code                       String
+  libelle                    String
+  type                       OperationType
+  typeDemande                String? // précision pour une demande (ex. « Déclaration de sinistre »)
+  cible                      CibleService
+  periodicite                Periodicite           @default(UNIQUE)
+  obligatoire                Boolean               @default(false) // déclaration obligatoire pour les adhérents
+  gratuit                    Boolean               @default(false)
+  prixVariable               Boolean               @default(false) // montant saisi à la demande (cotisation, droits…)
+  prix                       Int                   @default(0) // Ariary
+  // Commissions sur le montant de l'opération
+  comCppMode                 CommissionMode        @default(POURCENTAGE)
+  comCpp                     Float                 @default(0)
+  comCoopMode                CommissionMode        @default(POURCENTAGE)
+  comCoop                    Float                 @default(0)
+  comIntermediaireMode       CommissionMode        @default(POURCENTAGE)
+  comIntermediaire           Float                 @default(0) // ex. gare de rattachement
+  dateDebut                  DateTime? // mise en activation
+  dateFin                    DateTime?
+  conditionsCommerciales     String?
+  noteInterne                String? // note réservée au super admin (répartition des commissions, accords…)
+  piecesRequises             String[]              @default([])
+  quantiteVariable           Boolean               @default(false) // montant = prix unitaire × quantité
+  unite                      String? // ex. « rouleau de 1000 étiquettes »
+  tarifUsageMode             CommissionMode? // tarif appliqué à l'usage après activation
+  tarifUsage                 Float?
+  uniteUsage                 String? // ex. « ticket », « SMS », « colis reçu », « transport »
+  sensUsage                  UsageSens?
+  lienExterne                String? // ex. définir ses prestations sur relais.cpp-system.com
+  tousPointsVente            Boolean               @default(true) // disponible dans tous les points de vente du partenaire ; sinon seulement ceux reliés
+  pointsVente                PointVente[]
+  pieces                     PieceOperation[]
+  typeDocumentId             String? // document produit ou renouvelé par l'opération (assurance, licence, autorisation…)
+  typeDocument               TypeDocument?         @relation(fields: [typeDocumentId], references: [id])
+  delaiJours                 Int                   @default(0)
+  modeCalcul                 ModeCalculCommission  @default(DEDUITES)
+  prixReference              Int? // prix barré (« au lieu de »)
+  accordId                   String? // offre réservée aux coopératives rattachées à l'organisation de l'accord
+  accord                     AccordDistribution?   @relation(fields: [accordId], references: [id])
+  beneficiaireOrganisationId String? // organisation qui touche la commission d'intermédiaire (sinon la gare de rattachement)
+  beneficiaireOrganisation   Organisation?         @relation("beneficiaireOperation", fields: [beneficiaireOrganisationId], references: [id])
+  modesPaiement              ModePaiementService[] @default([EN_LIGNE, CAISSE_GARE, POINT_VENTE])
+  livraison                  Boolean               @default(false) // document remis à la gare ou au point de vente choisi
+  optionVoyage               Json? // assurance voyageur : { code, libelle, garanties, prixPartenaire, partCooperative, partGare, partCpp }
+  prerequisId                String? // souscription préalable de la coopérative (ex. « proposer les offres ARO à ses membres »)
+  articleMaterielId          String? // matériel fourni par cette opération (tablette, TPE…) : la demande crée une commande de matériel
+  articleMateriel            ArticleMateriel?      @relation(fields: [articleMaterielId], references: [id])
+  rubrique                   String? // onglet du catalogue (ex. « Cartes CPP EPASS », « Locaux ») ; vide = par type
+  locationLocal              Boolean               @default(false) // demande de location d'un local de la gare (traitée dans Locaux et locations)
+  activiteActivee            LigneType? // souscription d'activation d'une activité de la coopérative (taxi-brousse…) : ajoutée à la validation
+  epassAction                EpassAction? // EMISSION : la validation émet la carte CPP EPASS ; PERTE : la déclaration désactive la carte
+  prerequis                  OperationService?     @relation("prerequisOperation", fields: [prerequisId], references: [id])
+  dependantes                OperationService[]    @relation("prerequisOperation")
+  offres                     OffrePartenaire[]     @relation("offreOperations")
+  dureeValeur                Int? // durée de la prestation (ex. 6 mois de validité d'un contrôle technique)
+  dureeUnite                 DureeUnite?
+  actif                      Boolean               @default(true)
+  demandes                   DemandeService[]
+  membres                    MembreService[]
+  createdAt                  DateTime              @default(now())
+
+  @@unique([partenaireId, code])
+}
+
+model AdhesionService {
+  id                String          @id @default(cuid())
+  cooperativeId     String
+  cooperative       Cooperative     @relation(fields: [cooperativeId], references: [id])
+  partenaireId      String
+  partenaire        Partenaire      @relation(fields: [partenaireId], references: [id])
+  statut            AdhesionStatut  @default(BROUILLON)
+  conditionsVersion Int
+  canal             CanalSignature?
+  destinataire      String? // téléphone ou email du signataire
+  codeHash          String?
+  codeExpire        DateTime?
+  tentatives        Int             @default(0)
+  signeLe           DateTime?
+  signePar          String?
+  resilieLe         DateTime?
+  valideeLe         DateTime?
+  valideePar        String?
+  motifRejet        String?
+  pieces            AdhesionPiece[]
+  membres           MembreService[]
+  createdAt         DateTime        @default(now())
+
+  @@unique([cooperativeId, partenaireId])
+}
+
+/**
+ * Membre adhérent (chauffeur, propriétaire, véhicule ou la coopérative) à une offre souscrite.
+ */
+model MembreService {
+  id          String              @id @default(cuid())
+  cagnotte    CagnotteMouvement[]
+  adhesionId  String
+  adhesion    AdhesionService     @relation(fields: [adhesionId], references: [id], onDelete: Cascade)
+  operationId String // opération de souscription
+  operation   OperationService    @relation(fields: [operationId], references: [id])
+  cible       CibleService
+  refId       String // id du chauffeur / propriétaire / véhicule / coopérative
+  libelle     String
+  actif       Boolean             @default(true)
+  depuis      DateTime            @default(now())
+  jusquA      DateTime?
+
+  @@index([adhesionId])
+}
+
+model DemandeService {
+  commandeMateriel        CommandeMateriel?
+  id                      String               @id @default(cuid())
+  numero                  String               @unique // SRV-AAAAMMJJ-xxxxx
+  cooperativeId           String
+  cooperative             Cooperative          @relation(fields: [cooperativeId], references: [id])
+  partenaireId            String
+  partenaire              Partenaire           @relation(fields: [partenaireId], references: [id])
+  operationId             String
+  operation               OperationService     @relation(fields: [operationId], references: [id])
+  cible                   CibleService
+  refId                   String
+  libelleCible            String
+  periode                 String? // AAAA-MM pour une déclaration
+  piecesFournies          String[]             @default([])
+  commentaire             String?
+  statut                  DemandeStatut        @default(SOUMISE)
+  motif                   String?
+  montant                 Int                  @default(0)
+  comCpp                  Int                  @default(0)
+  comCoop                 Int                  @default(0)
+  comIntermediaire        Int                  @default(0)
+  intermediaireId         String?
+  intermediaire           Organisation?        @relation(fields: [intermediaireId], references: [id])
+  netPartenaire           Int                  @default(0)
+  paiementStatut          PaiementStatut
+  modePaiement            ModePaiementService?
+  quantite                Int?
+  pointVenteId            String?
+  pointVente              PointVente?          @relation(fields: [pointVenteId], references: [id])
+  caisseId                String? // gare (organisation) où payer en caisse
+  caisse                  Organisation?        @relation("caisseDemande", fields: [caisseId], references: [id])
+  paiementReference       String?
+  quitus                  Quitus?
+  creneauDemande          DateTime? // créneau choisi dans le planning de prestation
+  modelePrestationId      String?
+  rdvDebut                DateTime? // rendez-vous confirmé par le prestataire
+  rdvFin                  DateTime?
+  rdvLieu                 String?
+  livraisonLieu           LieuLivraison?
+  livraisonPointVenteId   String?
+  livraisonOrganisationId String?
+  realiseeLe              DateTime? // prestation réalisée (validation, ou fin du rendez-vous)
+  dateFinPrestation       DateTime? // réalisation + durée de l'opération
+  documentProduitId       String? // version de document créée à la validation (ex. nouvelle attestation d'assurance)
+  messages                DemandeMessage[]
+  pieces                  DemandePiece[]
+  payeLe                  DateTime?
+  reverseLe               DateTime?
+  etapes                  Json                 @default("[]") // [{date, libelle, auteur}]
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @updatedAt
+
+  @@index([cooperativeId, createdAt])
+  @@index([partenaireId, statut])
+}
+
+/**
+ * ------------------------------------------------------------------
+ */
+/**
+ * Services V2 : pièces d'adhésion, offres, échanges, types de documents
+ */
+/**
+ * ------------------------------------------------------------------
+ */
+
+model AdhesionPiece {
+  id         String          @id @default(cuid())
+  adhesionId String
+  adhesion   AdhesionService @relation(fields: [adhesionId], references: [id], onDelete: Cascade)
+  nom        String // nom de la pièce demandée par le partenaire
+  fichier    String          @unique
+  original   String?
+  createdAt  DateTime        @default(now())
+
+  @@index([adhesionId])
+}
+
+model OffrePartenaire {
+  id               String             @id @default(cuid())
+  partenaireId     String
+  partenaire       Partenaire         @relation(fields: [partenaireId], references: [id], onDelete: Cascade)
+  titre            String
+  description      String
+  conditions       String?
+  noteInterne      String? // note réservée au super admin
+  dateDebut        DateTime?
+  dateFin          DateTime?
+  cashbackPourcent Float? // ex. 15 : % de l'achat crédité sur la cagnotte de la carte
+  produits         String[]           @default([]) // ex. LUBRIFIANT, LAVE_GLACE, LIQUIDE_REFROIDISSEMENT
+  operations       OperationService[] @relation("offreOperations") // opérations à demander depuis l'offre
+  tousPointsVente  Boolean            @default(true) // offre valable dans tous les points de vente ; sinon seulement ceux reliés
+  pointsVente      PointVente[]       @relation("offrePointsVente")
+  actif            Boolean            @default(true)
+  createdAt        DateTime           @default(now())
+}
+
+/**
+ * Échange sur une demande : message (visible par la coopérative) ou note interne (partenaire / CPP).
+ */
+model DemandeMessage {
+  id         String         @id @default(cuid())
+  demandeId  String
+  demande    DemandeService @relation(fields: [demandeId], references: [id], onDelete: Cascade)
+  auteurRole AuteurRole
+  auteurNom  String
+  texte      String
+  interne    Boolean        @default(false)
+  fichiers   Json           @default("[]") // [{nom, fichier}]
+  createdAt  DateTime       @default(now())
+
+  @@index([demandeId, createdAt])
+}
+
+/**
+ * Référentiel des types de documents (véhicule, chauffeur…) et partenaires qui les délivrent.
+ */
+model TypeDocument {
+  id                   String                @id @default(cuid())
+  code                 String                @unique
+  libelle              String
+  cible                CibleDocument
+  typeVehicule         DocumentTypeV2? // correspondance avec les papiers suivis du véhicule
+  dureeValiditeMois    Int?
+  obligatoire          Boolean               @default(false)
+  description          String?
+  // Documents V2 : qui doit détenir ce document
+  typesOrganisation    OrganisationType[]    @default([]) // vide = toutes (cible ORGANISATION)
+  categoriesPartenaire PartenaireCategorie[] @default([]) // vide = toutes (cible PARTENAIRE)
+  alerteJours          Int                   @default(30) // alerte « expire bientôt »
+  exigeAuDepart        Boolean               @default(false) // contrôlé par la gare au départ
+  operations           OperationService[]
+  documentsMembres     MembreDocument[]
+  piecesOperation      PieceOperation[]
+  documentsEntites     DocumentEntite[]
+}
+
+/**
+ * ------------------------------------------------------------------
+ */
+/**
+ * Points de vente des partenaires, membres de bureau, carte CPP EPASS
+ */
+/**
+ * ------------------------------------------------------------------
+ */
+
+/**
+ * Lieu où payer et traiter les dossiers d'un partenaire (équipé ou non d'un TPE CPP PAY).
+ */
+model PointVente {
+  offres            OffrePartenaire[]  @relation("offrePointsVente")
+  modelesPrestation ModelePrestation[]
+  modelesEquipe     ModeleEquipe[]
+  tachesEquipe      TacheEquipe[]
+  personnel         Personnel[]
+  materiels         Materiel[]
+  id                String             @id @default(cuid())
+  partenaireId      String? // propriétaire : un partenaire, une coopérative ou une organisation
+  partenaire        Partenaire?        @relation(fields: [partenaireId], references: [id], onDelete: Cascade)
+  cooperativeId     String?
+  cooperative       Cooperative?       @relation("pointVenteCooperative", fields: [cooperativeId], references: [id])
+  organisationId    String?
+  organisation      Organisation?      @relation("pointVenteOrganisation", fields: [organisationId], references: [id])
+  lieu              LieuPointVente     @default(LIBRE)
+  gareId            String? // point de vente situé dans une gare (lieu GARE ou LOCAL)
+  gare              Organisation?      @relation("pointVenteGare", fields: [gareId], references: [id])
+  localId           String?            @unique // local loué dans la gare (box, boutique…)
+  local             Local?             @relation(fields: [localId], references: [id])
+  hoteId            String? // lieu RESEAU_CPP : point du réseau CPP qui l'héberge
+  hote              PointVente?        @relation("hotePointVente", fields: [hoteId], references: [id])
+  heberges          PointVente[]       @relation("hotePointVente")
+  reseauCpp         Boolean            @default(false) // point du réseau CPP (défini par l'admin) : dépôt, traitement et livraison des services de la gare
+  reseauServices    String? // services de la gare assurés (dépôt des demandes, remise des cartes…)
+  locations         LocationLocal[]
+  nom               String
+  adresse           String?
+  ville             String? // filtre par ville dans l\'onglet Points de vente
+  lat               Float
+  lng               Float
+  horaires          String?
+  telephone         String?
+  tpeCppPay         Boolean            @default(false)
+  tpeNumero         String? // n° de série du TPE CPP PAY
+  boutiqueCppPay    String? // nom de la boutique dans CPP PAY
+  groupeAdelya      String? // groupe du partenaire dans le programme de fidélité Adelya
+  epassObligatoire  Boolean            @default(false) // présentation de la carte CPP EPASS exigée
+  actif             Boolean            @default(true)
+  operations        OperationService[]
+  demandes          DemandeService[]
+  createdAt         DateTime           @default(now())
+
+  @@unique([partenaireId, nom])
+}
+
+/**
+ * Membre de bureau de la coopérative : guichetier, administrateur, bagagiste, revendeur de gare (Panera)…
+ */
+model MembreBureau {
+  id            String             @id @default(cuid())
+  cooperativeId String
+  cooperative   Cooperative        @relation(fields: [cooperativeId], references: [id])
+  nom           String
+  prenom        String?
+  fonction      FonctionBureau
+  telephone     String?
+  email         String?
+  cin           String?
+  adresse       String?
+  photo         String?
+  lieuTravailId String? // gare / arrêt de travail
+  lieuTravail   Arret?             @relation(fields: [lieuTravailId], references: [id])
+  dateEntree    DateTime?
+  actif         Boolean            @default(true)
+  createdAt     DateTime           @default(now())
+  misesMateriel MiseADisposition[] // matériel de la gare pris par ce guichetier
+
+  @@index([cooperativeId])
+}
+
+/**
+ * Carte CPP EPASS : véhicule, propriétaire, chauffeur ou membre de bureau.
+ */
+model CarteEpass {
+  id             String         @id @default(cuid())
+  numero         String         @unique // EP-XXXX-XXXX-C
+  cooperativeId  String? // titulaire d'une coopérative ; sinon personnel d'un partenaire ou d'une organisation
+  cooperative    Cooperative?   @relation(fields: [cooperativeId], references: [id])
+  partenaireId   String?
+  organisationId String?
+  passages       PassageBadge[]
+  titulaireType  TitulaireEpass
+  titulaireId    String
+  titulaireNom   String
+  statut         EpassStatut    @default(ACTIVE)
+  emiseLe        DateTime       @default(now())
+  expireLe       DateTime
+  motif          String?
+
+  @@index([cooperativeId, titulaireType, titulaireId])
+}
+
+/**
+ * Document d'un membre (permis, CIN, contrat, carte CNaPS…), versionné.
+ */
+model MembreDocument {
+  id             String         @id @default(cuid())
+  cooperativeId  String?
+  cooperative    Cooperative?   @relation(fields: [cooperativeId], references: [id])
+  partenaireId   String? // personnel d'un partenaire
+  organisationId String? // personnel d'une organisation
+  titulaireType  TitulaireEpass
+  titulaireId    String
+  typeDocumentId String?
+  typeDocument   TypeDocument?  @relation(fields: [typeDocumentId], references: [id])
+  libelle        String
+  version        Int
+  numero         String?
+  dateValidite   DateTime?
+  fichier        String?        @unique
+  auteurNom      String?
+  createdAt      DateTime       @default(now())
+
+  @@index([cooperativeId, titulaireType, titulaireId])
+}
+
+/**
+ * ------------------------------------------------------------------
+ */
+/**
+ * Sécurité, agenda des membres, réservations, API (docs/RESERVATIONS.md)
+ */
+/**
+ * ------------------------------------------------------------------
+ */
+
+enum ClasseVehicule {
+  ECONOMIQUE
+  STANDARD
+  VIP
+}
+
+enum EntiteVersement {
+  COOPERATIVE
+  GARE
+}
+
+enum AgendaType {
+  INDISPONIBILITE
+  RENDEZ_VOUS
+}
+
+model MembreAgenda {
+  id             String               @id @default(cuid())
+  cooperativeId  String?
+  cooperative    Cooperative?         @relation(fields: [cooperativeId], references: [id])
+  partenaireId   String?
+  organisationId String?
+  typeIndispoId  String?
+  typeIndispo    TypeIndisponibilite? @relation(fields: [typeIndispoId], references: [id])
+  demandeId      String? // rendez-vous validé par un prestataire
+  titulaireType  TitulaireEpass
+  titulaireId    String
+  type           AgendaType
+  titre          String
+  debut          DateTime
+  fin            DateTime
+  lieu           String?
+  note           String?
+  auteurNom      String?
+  createdAt      DateTime             @default(now())
+
+  @@index([titulaireType, titulaireId, debut])
+}
+
+enum OptionVoyageType {
+  BAGAGE
+  DEPOT_ARRIVEE
+  RAMASSAGE
+  REPAS
+  AUTRE
+  ASSURANCE // assurance voyageur d'un partenaire, publiée à la coopérative
+}
+
+/**
+ * Calcul des commissions d'une offre partenaire.
+ */
+enum ModeCalculCommission {
+  DEDUITES // le prix public est celui du partenaire, les commissions en sont déduites
+  AJOUTEES // le prix public = prix du partenaire + commissions
+}
+
+enum PayeurCommission {
+  PARTENAIRE
+  MANDATAIRE
+}
+
+enum AgrementStatut {
+  EN_COURS
+  AGREE
+  SUSPENDU
+}
+
+enum LieuLivraison {
+  GARE
+  POINT_VENTE
+}
+
+/**
+ * Catalogue « OPTION VOYAGE » de la coopérative.
+ */
+model OptionVoyage {
+  id            String              @id @default(cuid())
+  cooperativeId String
+  cooperative   Cooperative         @relation(fields: [cooperativeId], references: [id])
+  code          String
+  libelle       String
+  type          OptionVoyageType
+  prix          Int
+  description   String?
+  actif         Boolean             @default(true)
+  operationId   String? // assurance voyageur publiée par un partenaire (activation validée)
+  repartition   Json? // par unité : { partenaireId, partenaire, cooperative, gare, cpp }
+  lignes        ReservationOption[]
+
+  @@unique([cooperativeId, code])
+}
+
+enum ReservationStatut {
+  CONFIRMEE
+  ANNULEE
+}
+
+enum CanalReservation {
+  GUICHET
+  EN_LIGNE
+  RESEAU_CPP
+  API
+}
+
+enum ModeReglement {
+  PAIEMENT_DIFFERE
+  ESPECES
+  MOBILE_MONEY
+  VIREMENT
+  BON_ACHAT
+}
+
+enum ReglementStatut {
+  EN_ATTENTE
+  PAYE
+  REMBOURSE
+}
+
+model Reservation {
+  id              String                @id @default(cuid())
+  numero          String                @unique
+  cooperativeId   String
+  cooperative     Cooperative           @relation(fields: [cooperativeId], references: [id])
+  departureId     String
+  departure       PlanningDeparture     @relation(fields: [departureId], references: [id])
+  ligneReseauId   String?
+  ligneReseau     LigneReseau?          @relation(fields: [ligneReseauId], references: [id], onDelete: SetNull)
+  date            DateTime              @db.Date
+  heure           String?
+  villeDepartId   String
+  villeDepart     City                  @relation("resDepart", fields: [villeDepartId], references: [id])
+  villeArriveeId  String
+  villeArrivee    City                  @relation("resArrivee", fields: [villeArriveeId], references: [id])
+  arretMonteeId   String?
+  arretMontee     Arret?                @relation("resMontee", fields: [arretMonteeId], references: [id])
+  arretDescenteId String?
+  arretDescente   Arret?                @relation("resDescente", fields: [arretDescenteId], references: [id])
+  canal           CanalReservation
+  source          String? // interface ou application tierce
+  apiClientId     String?
+  apiClient       ApiClient?            @relation(fields: [apiClientId], references: [id], onDelete: SetNull)
+  clientNom       String
+  clientTelephone String
+  clientEmail     String?
+  statut          ReservationStatut     @default(CONFIRMEE)
+  modeReglement   ModeReglement
+  reglementStatut ReglementStatut       @default(EN_ATTENTE)
+  echeance        DateTime? // paiement différé / en attente : date limite
+  payeLe          DateTime?
+  reference       String?
+  relances        Int                   @default(0)
+  derniereRelance DateTime?
+  hauteSaison     Boolean               @default(false)
+  montantBillets  Int
+  montantOptions  Int                   @default(0)
+  montantTotal    Int
+  creePar         String?
+  annuleLe        DateTime?
+  annulePar       String?
+  motifAnnulation String?
+  passagers       ReservationPassager[]
+  options         ReservationOption[]
+  createdAt       DateTime              @default(now())
+
+  @@index([cooperativeId, date])
+  @@index([departureId])
+}
+
+model ReservationPassager {
+  id            String             @id @default(cuid())
+  reservationId String
+  reservation   Reservation        @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  departureId   String? // nul quand la réservation est annulée (siège libéré)
+  departure     PlanningDeparture? @relation(fields: [departureId], references: [id])
+  siege         Int
+  nom           String
+  prenom        String?
+  telephone     String?
+  cin           String?
+  tarif         TypePrix
+  premium       Boolean            @default(false)
+  prix          Int
+
+  @@unique([departureId, siege])
+}
+
+model ReservationOption {
+  id            String        @id @default(cuid())
+  reservationId String
+  reservation   Reservation   @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  optionId      String?
+  option        OptionVoyage? @relation(fields: [optionId], references: [id], onDelete: SetNull)
+  libelle       String
+  quantite      Int
+  prixUnitaire  Int
+  montant       Int
+  repartition   Json? // montants dus : { partenaireId, partenaire, cooperative, organisationId, gare, cpp }
+}
+
+/**
+ * Application tierce autorisée à utiliser l'API de réservation (clé gérée par le super admin).
+ */
+/// Tiers (site web, agence, application…) autorisé à utiliser l'API publique de réservation (docs/API-TIERS.md)
+model ApiClient {
+  id               String          @id @default(cuid())
+  nom              String          @unique
+  prefixe          String          @unique // début de la clé, affiché
+  cleHash          String
+  cooperativeIds   String[]        @default([]) // vide = toutes les coopératives
+  actif            Boolean         @default(true)
+  motifSuspension  String?
+  appels           Int             @default(0)
+  dernierAppel     DateTime?
+  creePar          String?
+  createdAt        DateTime        @default(now())
+  // fiche du tiers
+  type             TypeTiersApi    @default(SITE_WEB)
+  contactNom       String?
+  contactEmail     String?
+  contactTelephone String?
+  siteUrl          String?
+  notes            String?
+  // limites d'usage
+  quotaJour        Int? // appels par jour (null = illimité)
+  limiteMinute     Int             @default(120)
+  ipAutorisees     String[]        @default([]) // vide = toutes
+  modesPaiement    ModeReglement[] @default([]) // vide = modes de la coopérative
+  // tarification (coût potentiel facturable au tiers, en Ar)
+  forfaitMensuel   Int             @default(0)
+  appelsInclus     Int             @default(0)
+  prixMilleAppels  Int             @default(0)
+  prixReservation  Int             @default(0)
+  commissionPct    Float           @default(0)
+  reservations     Reservation[]
+  journal          ApiAppel[]
+  factures         FactureApi[]
+}
+
+enum TypeTiersApi {
+  SITE_WEB
+  APPLICATION_MOBILE
+  AGENCE_VOYAGE
+  AGREGATEUR
+  HOTEL
+  AUTRE
+}
+
+/// Journal des appels de l'API publique (statistiques, rapports, facturation à l'appel)
+model ApiAppel {
+  id       String    @id @default(cuid())
+  clientId String
+  client   ApiClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  date     DateTime  @default(now())
+  methode  String
+  route    String
+  statut   Int
+  dureeMs  Int
+  ip       String?
+  erreur   String?
+
+  @@index([clientId, date])
+  @@index([date])
+}
+
+enum FactureApiStatut {
+  EMISE
+  PAYEE
+  ANNULEE
+}
+
+/// Facture mensuelle d'un tiers (instantané du coût calculé)
+model FactureApi {
+  id        String           @id @default(cuid())
+  numero    String           @unique
+  clientId  String
+  client    ApiClient        @relation(fields: [clientId], references: [id])
+  periode   String // AAAA-MM
+  lignes    Json
+  montant   Int
+  statut    FactureApiStatut @default(EMISE)
+  emiseLe   DateTime         @default(now())
+  echeance  DateTime?
+  payeeLe   DateTime?
+  reference String?
+  creePar   String?
+
+  @@unique([clientId, periode])
+}
+
+/**
+ * ------------------------------------------------------------------
+ */
+/**
+ * Départs : manifeste, versement, quitus (docs/DEPARTS.md)
+ */
+/**
+ * ------------------------------------------------------------------
+ */
+
+enum QuitusStatut {
+  A_CONTROLER
+  VALIDE
+  REFUSE
+}
+
+enum VersementStatut {
+  A_VERSER
+  VERSE
+}
+
+/**
+ * Demande de versement créée à la suite du manifeste, selon les règles de versement du véhicule.
+ */
+model DemandeVersement {
+  id            String            @id @default(cuid())
+  numero        String            @unique
+  cooperativeId String
+  cooperative   Cooperative       @relation(fields: [cooperativeId], references: [id])
+  departureId   String            @unique
+  departure     PlanningDeparture @relation(fields: [departureId], references: [id])
+  manifestId    String?           @unique
+  manifest      Manifest?         @relation(fields: [manifestId], references: [id])
+  vehiculeId    String
+  modeleId      String? // modèle de versement appliqué
+  modeleNom     String?
+  payeur        String // « la coopérative » ou « la gare GRV »
+  nbPassagers   Int
+  recette       Int
+  repartition   Json // détail par acteur et versements
+  statut        VersementStatut   @default(A_VERSER)
+  reference     String?
+  versePar      String?
+  verseLe       DateTime?
+  createdAt     DateTime          @default(now())
+
+  @@index([cooperativeId, statut])
+}
+
+/**
+ * ------------------------------------------------------------------
+ */
+/**
+ * Pièces jointes paramétrées, formulaires, cagnotte (docs/SERVICES.md)
+ */
+/**
+ * ------------------------------------------------------------------
+ */
+
+enum PieceType {
+  DOCUMENT // document à fournir (CIN, carte grise…)
+  MODELE // modèle fourni par le partenaire, à compléter et rejoindre
+  FORMULAIRE // formulaire en ligne (données récupérables), imprimable et signable
+}
+
+/**
+ * Formulaire créé par le partenaire : champs à remplir lors de la demande.
+ */
+model FormulairePartenaire {
+  id           String           @id @default(cuid())
+  partenaireId String
+  partenaire   Partenaire       @relation(fields: [partenaireId], references: [id], onDelete: Cascade)
+  code         String
+  titre        String
+  description  String?
+  champs       Json // [{cle, libelle, type: TEXTE|NOMBRE|DATE|CHOIX|CASE|ZONE, obligatoire, options?, source?, aide?}]
+  actif        Boolean          @default(true)
+  pieces       PieceOperation[]
+  createdAt    DateTime         @default(now())
+
+  @@unique([partenaireId, code])
+}
+
+/**
+ * Pièce demandée par une opération (souscription, demande, déclaration…).
+ */
+model PieceOperation {
+  id               String                @id @default(cuid())
+  operationId      String
+  operation        OperationService      @relation(fields: [operationId], references: [id], onDelete: Cascade)
+  ordre            Int                   @default(0)
+  libelle          String
+  description      String?
+  type             PieceType             @default(DOCUMENT)
+  obligatoire      Boolean               @default(true)
+  typeDocumentId   String? // type de document attendu (CIN, carte grise…)
+  typeDocument     TypeDocument?         @relation(fields: [typeDocumentId], references: [id])
+  modeleFichier    String?               @unique
+  modeleOriginal   String?
+  formulaireId     String?
+  formulaire       FormulairePartenaire? @relation(fields: [formulaireId], references: [id])
+  signatureRequise Boolean               @default(false) // formulaire : version signée à joindre
+  fournies         DemandePiece[]
+}
+
+/**
+ * Pièce fournie avec une demande : fichier et/ou valeurs du formulaire.
+ */
+model DemandePiece {
+  id          String          @id @default(cuid())
+  demandeId   String
+  demande     DemandeService  @relation(fields: [demandeId], references: [id], onDelete: Cascade)
+  pieceId     String?
+  piece       PieceOperation? @relation(fields: [pieceId], references: [id], onDelete: SetNull)
+  libelle     String
+  type        PieceType
+  fichier     String?         @unique
+  original    String?
+  valeurs     Json?
+  lienDossier Boolean         @default(false) // pièce = document du dossier de l'objet (véhicule, membre, coopérative) : toujours sa dernière version
+  auteurNom   String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@unique([demandeId, pieceId])
+}
+
+enum CagnotteSens {
+  CREDIT
+  DEBIT
+}
+
+/**
+ * Cagnotte d'une carte (cashback des offres, utilisée pour les achats futurs).
+ */
+model CagnotteMouvement {
+  id              String        @id @default(cuid())
+  partenaireId    String
+  partenaire      Partenaire    @relation(fields: [partenaireId], references: [id], onDelete: Cascade)
+  cooperativeId   String
+  membreServiceId String
+  membreService   MembreService @relation(fields: [membreServiceId], references: [id], onDelete: Cascade)
+  sens            CagnotteSens
+  montant         Int
+  achatMontant    Int?
+  produit         String?
+  offreId         String?
+  pointVenteId    String?
+  libelle         String
+  auteurNom       String?
+  createdAt       DateTime      @default(now())
+
+  @@index([membreServiceId])
+  @@index([cooperativeId])
+}
+
+/**
+ * ------------------------------------------------------------------
+ */
+/**
+ * Disponibilités, planning d'équipe, planning de prestation (docs/PLANNING-EQUIPE.md)
+ */
+/**
+ * ------------------------------------------------------------------
+ */
+
+enum CibleIndispo {
+  PERSONNE
+  VEHICULE
+  TOUS
+}
+
+/**
+ * Type d'indisponibilité : commun (sans propriétaire) ou propre à une coopérative / un partenaire / une organisation.
+ */
+model TypeIndisponibilite {
+  id             String         @id @default(cuid())
+  code           String
+  libelle        String
+  cible          CibleIndispo
+  couleur        String         @default("#6b7280")
+  bloquant       Boolean        @default(true) // empêche l'affectation (départ, tâche d'équipe)
+  cooperativeId  String?
+  partenaireId   String?
+  organisationId String?
+  actif          Boolean        @default(true)
+  agenda         MembreAgenda[]
+  createdAt      DateTime       @default(now())
+}
+
+/**
+ * Personnel d'un partenaire ou d'une organisation (planning d'équipe).
+ */
+model Personnel {
+  id             String      @id @default(cuid())
+  partenaireId   String?
+  organisationId String?
+  nom            String
+  prenom         String?
+  fonction       String
+  equipe         String? // équipe (ex. « Sécurité civile », « Agents de flux sur quai »)
+  matricule      String?
+  telephone      String?
+  email          String?
+  cin            String?
+  adresse        String?
+  photo          String?
+  dateNaissance  DateTime?
+  dateEntree     DateTime?
+  typeContrat    String? // CDI, CDD, stage, prestataire…
+  contactUrgence String?
+  note           String?
+  pointVenteId   String? // point de vente d'affectation (null : polyvalent)
+  pointVente     PointVente? @relation(fields: [pointVenteId], references: [id], onDelete: SetNull)
+  actif          Boolean     @default(true)
+  createdAt      DateTime    @default(now())
+
+  @@index([partenaireId])
+  @@index([organisationId])
+}
+
+/**
+ * Modèle de planning d'équipe : créneaux par jour de semaine (tâche, horaires, effectif) et personnes rattachées.
+ */
+model ModeleEquipe {
+  id             String        @id @default(cuid())
+  cooperativeId  String?
+  partenaireId   String?
+  organisationId String?
+  nom            String
+  couleur        String        @default("#2563eb")
+  description    String?
+  membres        Json          @default("[]") // [{type, id}]
+  creneaux       Json          @default("[]") // [{jours: Jour[], debut, fin, tache, effectif}]
+  besoins        Json          @default("[]") // effectif nécessaire par heure : [{heure: 0-23, effectif}] (pointes : premiers départs, après-midi)
+  pointVenteId   String? // planning d'équipe d'un point de vente (partenaire)
+  pointVente     PointVente?   @relation(fields: [pointVenteId], references: [id], onDelete: SetNull)
+  actif          Boolean       @default(true)
+  taches         TacheEquipe[]
+  createdAt      DateTime      @default(now())
+}
+
+model TacheEquipe {
+  id             String              @id @default(cuid())
+  cooperativeId  String?
+  partenaireId   String?
+  organisationId String?
+  modeleId       String?
+  modele         ModeleEquipe?       @relation(fields: [modeleId], references: [id], onDelete: SetNull)
+  date           DateTime            @db.Date
+  debut          String // "05:00"
+  fin            String // "12:00"
+  libelle        String
+  effectif       Int                 @default(1)
+  lieu           String?
+  pointVenteId   String? // tâche dans un point de vente (partenaire)
+  pointVente     PointVente?         @relation(fields: [pointVenteId], references: [id], onDelete: SetNull)
+  affectations   AffectationEquipe[]
+  createdAt      DateTime            @default(now())
+
+  @@index([cooperativeId, date])
+  @@index([partenaireId, date])
+  @@index([organisationId, date])
+}
+
+model AffectationEquipe {
+  id            String         @id @default(cuid())
+  tacheId       String
+  tache         TacheEquipe    @relation(fields: [tacheId], references: [id], onDelete: Cascade)
+  titulaireType TitulaireEpass
+  titulaireId   String
+  nom           String
+  auteurNom     String?
+  createdAt     DateTime       @default(now())
+
+  @@unique([tacheId, titulaireType, titulaireId])
+  @@index([titulaireType, titulaireId])
+}
+
+/**
+ * Modèle de planning de prestation (partenaire) : créneaux de rendez-vous proposés pour une opération.
+ */
+model ModelePrestation {
+  id           String      @id @default(cuid())
+  partenaireId String
+  operationId  String
+  nom          String
+  couleur      String      @default("#0f766e")
+  dureeMinutes Int         @default(30)
+  capacite     Int         @default(1) // rendez-vous par créneau
+  jours        Jour[]
+  heures       String[] // ["08:00", "08:30", …]
+  lieu         String?
+  pointVenteId String? // créneaux proposés dans ce point de vente (null : lieu libre)
+  pointVente   PointVente? @relation(fields: [pointVenteId], references: [id], onDelete: SetNull)
+  dateDebut    DateTime?
+  dateFin      DateTime?
+  actif        Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+
+  @@index([operationId])
+}
+
+/**
+ * Documents V2 : documents propres à une coopérative, un partenaire ou une organisation (versionnés).
+ * Les documents des véhicules (DocumentVersion) et des membres (MembreDocument) restent dans leurs tables.
+ */
+model DocumentEntite {
+  id             String        @id @default(cuid())
+  titulaireType  CibleDocument // COOPERATIVE, PARTENAIRE ou ORGANISATION
+  titulaireId    String
+  typeDocumentId String?
+  typeDocument   TypeDocument? @relation(fields: [typeDocumentId], references: [id])
+  libelle        String
+  version        Int
+  numero         String?
+  dateDebut      DateTime?
+  dateValidite   DateTime?
+  fichier        String?       @unique
+  commentaire    String?
+  auteurNom      String?
+  createdAt      DateTime      @default(now())
+
+  @@index([titulaireType, titulaireId])
+}
+
+/**
+ * Accord de distribution : CPP confie à une organisation centralisatrice (ex. une gare) la diffusion
+ * des offres d'un partenaire auprès des coopératives qui lui sont rattachées.
+ */
+model AccordDistribution {
+  id                String             @id @default(cuid())
+  partenaireId      String
+  partenaire        Partenaire         @relation(fields: [partenaireId], references: [id], onDelete: Cascade)
+  organisationId    String
+  organisation      Organisation       @relation("accordOrganisation", fields: [organisationId], references: [id], onDelete: Cascade)
+  // Intermédiaire agréé par le partenaire : établit les contrats, reçoit les commissions et rémunère coopératives et CPP
+  mandataireId      String?
+  mandataire        Organisation?      @relation("accordMandataire", fields: [mandataireId], references: [id])
+  agrementStatut    AgrementStatut     @default(EN_COURS)
+  agrementReference String?
+  commissionCoopPar PayeurCommission   @default(MANDATAIRE) // la coopérative est rémunérée par l'assureur ou par l'intermédiaire agréé
+  libelle           String
+  description       String?
+  dateDebut         DateTime?
+  dateFin           DateTime?
+  actif             Boolean            @default(true)
+  operations        OperationService[]
+  createdAt         DateTime           @default(now())
+
+  @@unique([partenaireId, organisationId, libelle])
+}
+
+/**
+ * Règlement d'une ligne de relevé mensuel de commissions (débiteur → créancier) pour un partenaire.
+ * Clés : « CPP », « PARTENAIRE:<id> », « COOPERATIVE:<id> », « ORGANISATION:<id> ».
+ */
+model ReglementCommission {
+  id           String   @id @default(cuid())
+  partenaireId String
+  mois         String // AAAA-MM
+  debiteur     String
+  creancier    String
+  montant      Int
+  reference    String?
+  reglePar     String?
+  regleLe      DateTime @default(now())
+
+  @@unique([partenaireId, mois, debiteur, creancier])
+}
+
+enum DemandeRetourStatut {
+  SOUMISE
+  ACCEPTEE
+  REFUSEE
+}
+
+/**
+ * Demande d'ouverture du retour d'une ligne exploitée en aller seulement, adressée par la coopérative
+ * à sa gare de rattachement (espace « Mes services » de la gare). Acceptée, le retour est activé.
+ */
+model DemandeRetour {
+  id             String              @id @default(cuid())
+  ligneId        String
+  ligne          LigneReseau         @relation(fields: [ligneId], references: [id], onDelete: Cascade)
+  cooperativeId  String
+  cooperative    Cooperative         @relation(fields: [cooperativeId], references: [id])
+  organisationId String
+  organisation   Organisation        @relation(fields: [organisationId], references: [id])
+  statut         DemandeRetourStatut @default(SOUMISE)
+  message        String?
+  reponse        String?
+  demandePar     String?
+  traitePar      String?
+  traiteLe       DateTime?
+  createdAt      DateTime            @default(now())
+
+  @@index([organisationId, statut])
+  @@index([cooperativeId])
+}
+
+/**
+ * ------------------------------------------------------------------
+ * Gestion du matériel (docs/MATERIEL.md) : catalogue, parc (numéros de série), emplacements
+ * (stock, organisation, véhicule, point de vente coopérative ou partenaire), mouvements et commandes.
+ * ------------------------------------------------------------------
+ */
+
+enum CategorieMateriel {
+  TPE
+  TABLETTE
+  ECRAN
+  IMPRIMANTE
+  BORNE
+  ROUTEUR
+  LECTEUR_CARTE
+  ACCESSOIRE
+  AUTRE
+}
+
+enum StatutMateriel {
+  EN_STOCK
+  INSTALLE
+  EN_REPARATION
+  HORS_SERVICE
+  PERDU
+}
+
+enum EmplacementMateriel {
+  STOCK // dépôt central CPP
+  ORGANISATION // gare, organisation (stock de vente ou installé)
+  VEHICULE
+  POINT_VENTE_COOP // guichet, box à la gare… d'une coopérative
+  POINT_VENTE_PARTENAIRE
+}
+
+enum ProprieteMateriel {
+  CPP
+  ORGANISATION
+  COOPERATIVE
+  PARTENAIRE
+}
+
+enum TypeMouvementMateriel {
+  ENTREE
+  SORTIE
+  INSTALLATION
+  TRANSFERT
+  RETOUR
+  REPARATION
+  REBUT
+  PERTE
+}
+
+enum StatutCommandeMateriel {
+  DEMANDEE
+  VALIDEE
+  LIVREE
+  REFUSEE
+  ANNULEE
+}
+
+enum ModeCommandeMateriel {
+  VENTE
+  LOCATION
+  MISE_A_DISPOSITION
+}
+
+enum DemandeurMateriel {
+  COOPERATIVE
+  PARTENAIRE
+  ORGANISATION
+  CPP
+}
+
+/// Article du catalogue (TPE, tablette, écran…) ; vendu éventuellement par une organisation (ex. la gare)
+model ArticleMateriel {
+  id               String                  @id @default(cuid())
+  reference        String                  @unique
+  libelle          String
+  categorie        CategorieMateriel
+  marque           String?
+  modele           String?
+  description      String?
+  suiviSerie       Boolean                 @default(true) // false : consommable suivi en quantité (rouleaux…)
+  prixAchat        Int?
+  prixVente        Int?
+  prixLocationMois Int?
+  seuilAlerte      Int                     @default(0)
+  vendeurId        String? // organisation qui le propose à la vente (ex. la gare)
+  vendeur          Organisation?           @relation("vendeurMateriel", fields: [vendeurId], references: [id])
+  actif            Boolean                 @default(true)
+  createdAt        DateTime                @default(now())
+  materiels        Materiel[]
+  mouvements       MouvementMateriel[]
+  lignes           CommandeMaterielLigne[]
+  operations       OperationService[]
+}
+
+/// Unité du parc (numéro de série) et son emplacement
+model Materiel {
+  id             String              @id @default(cuid())
+  articleId      String
+  article        ArticleMateriel     @relation(fields: [articleId], references: [id])
+  numeroSerie    String              @unique
+  statut         StatutMateriel      @default(EN_STOCK)
+  emplacement    EmplacementMateriel @default(STOCK)
+  organisationId String?
+  organisation   Organisation?       @relation("materielOrganisation", fields: [organisationId], references: [id])
+  cooperativeId  String?
+  cooperative    Cooperative?        @relation(fields: [cooperativeId], references: [id])
+  vehiculeId     String?
+  vehicule       Vehicule?           @relation(fields: [vehiculeId], references: [id])
+  arretId        String? // point de vente de la coopérative (gare, guichet)
+  arret          Arret?              @relation(fields: [arretId], references: [id])
+  pointVenteId   String?
+  pointVente     PointVente?         @relation(fields: [pointVenteId], references: [id])
+  partenaireId   String?
+  partenaire     Partenaire?         @relation(fields: [partenaireId], references: [id])
+  lieu           String? // précision : « Box n° 4 », « guichet 2 »…
+  propriete      ProprieteMateriel   @default(CPP)
+  installeLe     DateTime?
+  garantieJusquA DateTime?
+  notes          String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  mouvements     MouvementMateriel[]
+
+  @@index([cooperativeId])
+  @@index([partenaireId])
+  @@index([organisationId])
+}
+
+model MouvementMateriel {
+  id           String                @id @default(cuid())
+  type         TypeMouvementMateriel
+  articleId    String
+  article      ArticleMateriel       @relation(fields: [articleId], references: [id])
+  materielId   String?
+  materiel     Materiel?             @relation(fields: [materielId], references: [id], onDelete: SetNull)
+  quantite     Int                   @default(1)
+  depuis       String?
+  vers         String?
+  commandeId   String?
+  commande     CommandeMateriel?     @relation(fields: [commandeId], references: [id], onDelete: SetNull)
+  reference    String? // bon de livraison, facture…
+  motif        String?
+  prixUnitaire Int?
+  auteur       String?
+  date         DateTime              @default(now())
+
+  @@index([articleId, date])
+}
+
+/// Commande de matériel : d'une coopérative (via une demande de service), d'un partenaire, d'une organisation ou de CPP
+model CommandeMateriel {
+  id               String                  @id @default(cuid())
+  numero           String                  @unique // MAT-AAAAMMJJ-xxxx
+  statut           StatutCommandeMateriel  @default(DEMANDEE)
+  mode             ModeCommandeMateriel    @default(VENTE)
+  demandeur        DemandeurMateriel
+  cooperativeId    String?
+  cooperative      Cooperative?            @relation(fields: [cooperativeId], references: [id])
+  partenaireId     String?
+  partenaire       Partenaire?             @relation(fields: [partenaireId], references: [id])
+  organisationId   String?
+  organisation     Organisation?           @relation("commandeOrganisation", fields: [organisationId], references: [id])
+  vendeurId        String? // organisation qui vend (ex. la gare)
+  vendeur          Organisation?           @relation("commandeVendeur", fields: [vendeurId], references: [id])
+  demandeServiceId String?                 @unique
+  demandeService   DemandeService?         @relation(fields: [demandeServiceId], references: [id], onDelete: SetNull)
+  // destination
+  emplacement      EmplacementMateriel
+  vehiculeId       String?
+  arretId          String?
+  pointVenteId     String?
+  lieu             String?
+  commentaire      String?
+  montant          Int                     @default(0)
+  motifRefus       String?
+  creePar          String?
+  createdAt        DateTime                @default(now())
+  valideeLe        DateTime?
+  livreeLe         DateTime?
+  lignes           CommandeMaterielLigne[]
+  mouvements       MouvementMateriel[]
+}
+
+model CommandeMaterielLigne {
+  id           String           @id @default(cuid())
+  commandeId   String
+  commande     CommandeMateriel @relation(fields: [commandeId], references: [id], onDelete: Cascade)
+  articleId    String
+  article      ArticleMateriel  @relation(fields: [articleId], references: [id])
+  quantite     Int
+  prixUnitaire Int              @default(0)
+  livree       Int              @default(0)
+}
+
+/**
+ * ==================================================================
+ */
+/**
+ * Locaux de la gare : box, boutiques, restaurants, vitrines, stands
+ */
+/**
+ * ==================================================================
+ */
+
+enum LieuPointVente {
+  LIBRE // adresse saisie
+  GARE // dans une gare (sans local loué)
+  LOCAL // local loué dans une gare
+  RESEAU_CPP // hébergé par un point du réseau CPP
+}
+
+enum StatutLocal {
+  LIBRE
+  RESERVE
+  OCCUPE
+  INDISPONIBLE
+}
+
+enum StatutLocation {
+  DEMANDEE
+  ACCEPTEE // location en cours
+  REFUSEE
+  ANNULEE // par le demandeur
+  RESILIEE
+}
+
+/**
+ * Type de local proposé par une gare, avec son loyer mensuel (valable aussi pour les gares qu'elle gère).
+ */
+model TypeLocal {
+  id             String          @id @default(cuid())
+  organisationId String
+  organisation   Organisation    @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  code           String
+  libelle        String
+  loyerMensuel   Int             @default(0) // Ariary
+  description    String?
+  couleur        String          @default("#0f7a3a")
+  ordre          Int             @default(0)
+  actif          Boolean         @default(true)
+  locaux         Local[]
+  locations      LocationLocal[]
+  createdAt      DateTime        @default(now())
+
+  @@unique([organisationId, code])
+}
+
+/**
+ * Local d'une gare (la gare elle-même ou une gare qu'elle gère).
+ */
+model Local {
+  id             String          @id @default(cuid())
+  organisationId String // gare où se trouve le local
+  organisation   Organisation    @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+  typeLocalId    String
+  typeLocal      TypeLocal       @relation(fields: [typeLocalId], references: [id])
+  numero         String // ex. RN2-07, BOUT-03
+  zone           String? // aile ou axe (RN2, RN7 NAT…)
+  niveau         String?
+  surface        Float? // m²
+  loyerMensuel   Int? // loyer propre au local (sinon celui du type)
+  statut         StatutLocal     @default(LIBRE)
+  description    String?
+  note           String? // note interne de la gare
+  locations      LocationLocal[]
+  pointVente     PointVente?
+  createdAt      DateTime        @default(now())
+
+  @@unique([organisationId, numero])
+  @@index([typeLocalId])
+}
+
+/**
+ * Demande puis location d'un local : acceptée (local attribué → point de vente de l'occupant), refusée, résiliée.
+ */
+model LocationLocal {
+  id                 String          @id @default(cuid())
+  numero             String          @unique // LOC-AAAAMMJJ-XXXXX
+  gareId             String
+  gare               Organisation    @relation("locationGare", fields: [gareId], references: [id])
+  typeLocalId        String
+  typeLocal          TypeLocal       @relation(fields: [typeLocalId], references: [id])
+  localId            String? // local souhaité puis attribué
+  local              Local?          @relation(fields: [localId], references: [id])
+  cooperativeId      String?
+  cooperative        Cooperative?    @relation("locationCooperative", fields: [cooperativeId], references: [id])
+  partenaireId       String?
+  partenaire         Partenaire?     @relation("locationPartenaire", fields: [partenaireId], references: [id])
+  organisationId     String? // organisation occupante
+  organisation       Organisation?   @relation("locationOrganisation", fields: [organisationId], references: [id])
+  occupantNom        String // nom affiché (entité extérieure sans compte, ou nom de l'occupant)
+  occupantContact    String?
+  occupantAdresse    String?
+  nomCommercial      String?
+  nif                String?
+  stat               String?
+  rcs                String?
+  codeClient         String? // code client de la gare (ex. T-003)
+  referenceContrat   String? // ex. GRV/COM/003
+  dureeMois          Int? // durée de la location (délai) ; dateFin = dateDebut + durée
+  preavisMois        Int? // préavis de résiliation
+  renouvellementAuto Boolean         @default(false)
+  pieces             PieceLocation[]
+  statut             StatutLocation  @default(DEMANDEE)
+  activite           String? // usage prévu (billetterie, restauration…)
+  message            String?
+  dateDebut          DateTime?
+  dateFin            DateTime?
+  loyerMensuel       Int? // fixé à l'acceptation
+  motifRefus         String?
+  source             String? // ex. « Plan des box CPP-PAY »
+  historique         Json            @default("[]") // [{date, libelle, auteur}]
+  pointVenteId       String?
+  pointVente         PointVente?     @relation(fields: [pointVenteId], references: [id])
+  createdAt          DateTime        @default(now())
+
+  @@index([gareId, statut])
+  @@index([cooperativeId])
+  @@index([partenaireId])
+  @@index([organisationId])
+}
+
+enum SensPassage {
+  ENTREE
+  SORTIE
+  CONTROLE // présentation de la carte chez un partenaire
+}
+
+/**
+ * Passage d'une carte CPP EPASS : badgeage (entrée, sortie) ou présentation chez un partenaire.
+ */
+model PassageBadge {
+  id                 String         @id @default(cuid())
+  carteId            String
+  carte              CarteEpass     @relation(fields: [carteId], references: [id], onDelete: Cascade)
+  titulaireType      TitulaireEpass
+  titulaireId        String
+  titulaireNom       String
+  sens               SensPassage
+  lieuPartenaireId   String? // lieu du passage : partenaire ou organisation qui lit la carte
+  lieuOrganisationId String?
+  lieuNom            String
+  auteurNom          String?
+  createdAt          DateTime       @default(now())
+
+  @@index([titulaireType, titulaireId, createdAt])
+  @@index([lieuOrganisationId, createdAt])
+  @@index([lieuPartenaireId, createdAt])
+}
+
+enum TypePieceLocation {
+  CONTRAT_SIGNE // contrat de location signé par les deux parties
+  CIN
+  NIF_STAT
+  RCS
+  AUTORISATION // autorisation d'exploitation, patente…
+  AUTRE
+}
+
+/**
+ * Pièce jointe d'une demande ou d'une location de local (contrat signé, CIN, NIF/STAT, RCS…).
+ */
+model PieceLocation {
+  id         String            @id @default(cuid())
+  locationId String
+  location   LocationLocal     @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  type       TypePieceLocation
+  libelle    String
+  fichier    String            @unique
+  nomFichier String
+  auteurNom  String?
+  createdAt  DateTime          @default(now())
+
+  @@index([locationId])
+}
+
+/**
+ * ==================================================================
+ */
+/**
+ * Exploitation de la gare : matériel mis à disposition (équipe logistique)
+ */
+/**
+ * ==================================================================
+ */
+
+enum CategorieEquipement {
+  SMARTPHONE // TB-…
+  TABLETTE // Tab-…
+  TPE // TPro-…, TPE des caissiers
+  TABLE
+  SALLE_REUNION
+  PROJECTEUR
+  SONO
+  AUTRE
+}
+
+enum EtatEquipement {
+  BON
+  USAGE // usé
+  ENDOMMAGE
+  HORS_SERVICE
+}
+
+enum StatutEquipement {
+  DISPONIBLE
+  PRETE // en circulation
+  EN_REPARATION
+  PERDU
+  VOLE
+  REFORME
+}
+
+enum StatutMiseDisposition {
+  EN_COURS
+  TERMINEE
+  NON_RETOURNE // déclaré non retourné (incident)
+}
+
+enum TypeIncident {
+  NON_RETOURNE
+  PERTE
+  VOL
+  CASSE
+  PANNE
+  AUTRE
+}
+
+/**
+ * Équipement de la gare mis à disposition des coopératives ou du personnel (tablette, TPE, table, salle…).
+ */
+model EquipementGare {
+  id             String               @id @default(cuid())
+  organisationId String
+  categorie      CategorieEquipement
+  reference      String // ex. TB-0011, Tab-0014, TPro-0005, SALLE-01
+  libelle        String?
+  numeroSerie    String?
+  modele         String? // gamme (TB, Tab, TPro pour les tablettes de billetterie)
+  dateAchat      DateTime?
+  controles      ControleEquipement[]
+  etat           EtatEquipement       @default(BON)
+  statut         StatutEquipement     @default(DISPONIBLE)
+  emplacement    String? // lieu de rangement, salle…
+  capacite       Int? // salle de réunion : nombre de places
+  note           String?
+  actif          Boolean              @default(true)
+  mises          MiseADisposition[]
+  incidents      IncidentEquipement[]
+  createdAt      DateTime             @default(now())
+
+  @@unique([organisationId, reference])
+  @@index([organisationId, categorie])
+}
+
+/**
+ * Mise à disposition (sortie puis retour) d'un équipement : à une coopérative (box) ou à un service de la gare.
+ */
+model MiseADisposition {
+  id                String                @id @default(cuid())
+  organisationId    String
+  equipementId      String
+  equipement        EquipementGare        @relation(fields: [equipementId], references: [id], onDelete: Cascade)
+  cooperativeId     String?
+  beneficiaireNom   String // coopérative (nom du fichier si non rattachée) ou service
+  localId           String? // box de la coopérative
+  boxLibelle        String? // box saisi (ex. RN7N-12, ou valeur brute du fichier)
+  agentBeneficiaire String? // agent de la coopérative qui prend le matériel
+  guichetierId      String? // guichetier (membre de bureau) de la coopérative qui prend le matériel
+  guichetier        MembreBureau?         @relation(fields: [guichetierId], references: [id], onDelete: SetNull)
+  agentSortie       String? // agent logistique
+  agentRetour       String?
+  sortieLe          DateTime
+  retourPrevuLe     DateTime?
+  retourLe          DateTime?
+  etatSortie        EtatEquipement        @default(BON)
+  etatRetour        EtatEquipement?
+  statut            StatutMiseDisposition @default(EN_COURS)
+  commentaire       String?
+  source            String? // ex. « Suivi device (fichier) »
+  cleImport         String? // identifiant de la ligne importée (idempotence)
+  incidents         IncidentEquipement[]
+  createdAt         DateTime              @default(now())
+
+  @@unique([organisationId, cleImport])
+  @@index([organisationId, sortieLe])
+  @@index([organisationId, statut])
+  @@index([cooperativeId, sortieLe])
+  @@index([equipementId, sortieLe])
+  @@index([guichetierId, sortieLe])
+}
+
+/**
+ * Vol, perte, casse, panne, non-retour : déclaration et résolution.
+ */
+model IncidentEquipement {
+  id             String            @id @default(cuid())
+  organisationId String
+  equipementId   String
+  equipement     EquipementGare    @relation(fields: [equipementId], references: [id], onDelete: Cascade)
+  miseId         String?
+  mise           MiseADisposition? @relation(fields: [miseId], references: [id], onDelete: SetNull)
+  cooperativeId  String?
+  type           TypeIncident
+  date           DateTime
+  description    String?
+  agentNom       String?
+  responsable    String?
+  cout           Int? // Ariary (réparation, remplacement)
+  resolu         Boolean           @default(false)
+  resoluLe       DateTime?
+  resolution     String?
+  cleImport      String?
+  createdAt      DateTime          @default(now())
+
+  @@unique([organisationId, cleImport])
+  @@index([organisationId, date])
+}
+
+/**
+ * Objectif de suivi de l'exploitation (ex. 100 % de retours le jour même, 0 perte ou vol par mois).
+ */
+model ObjectifExploitation {
+  id             String   @id @default(cuid())
+  organisationId String
+  indicateur     String // TAUX_RETOUR_JOUR, PERTES_VOLS_MOIS, NON_RETOURNES, DUREE_MOYENNE_H, DISPONIBILITE
+  libelle        String
+  cible          Float
+  actif          Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  @@unique([organisationId, indicateur])
+}
+
+enum ResultatControle {
+  CONFORME
+  ANOMALIE // état dégradé, accessoire manquant…
+  ABSENT // matériel introuvable lors du contrôle
+}
+
+/**
+ * Audit du parc : campagne de vérification (inventaire) par l'équipe logistique.
+ */
+model AuditParc {
+  id             String               @id @default(cuid())
+  organisationId String
+  date           DateTime             @default(now())
+  agentNom       String?
+  intitule       String
+  commentaire    String?
+  controles      ControleEquipement[]
+  createdAt      DateTime             @default(now())
+
+  @@index([organisationId, date])
+}
+
+/**
+ * Contrôle d'un équipement (vérification ponctuelle ou ligne d'un audit du parc).
+ */
+model ControleEquipement {
+  id             String           @id @default(cuid())
+  organisationId String
+  equipementId   String
+  equipement     EquipementGare   @relation(fields: [equipementId], references: [id], onDelete: Cascade)
+  auditId        String?
+  audit          AuditParc?       @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  date           DateTime         @default(now())
+  agentNom       String?
+  resultat       ResultatControle
+  etatConstate   EtatEquipement?
+  batteriePct    Int? // niveau de charge constaté
+  accessoires    String? // chargeur, coque, protection d'écran…
+  commentaire    String?
+  createdAt      DateTime         @default(now())
+
+  @@index([equipementId, date])
+  @@index([organisationId, date])
+}

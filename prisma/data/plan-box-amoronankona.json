@@ -1,0 +1,925 @@
+{
+ "source": "Analyse_Box_CPP-PAY.xlsx (feuille Comparaison_Box, 24/11/2026) — sans identifiants ni mots de passe",
+ "box": [
+  {
+   "axe": "RN2",
+   "box": 1,
+   "cooperative": "FITAMI",
+   "destination": "RN2 REG VAKINIADIANA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 2,
+   "cooperative": "KOPIVA",
+   "destination": "RN2 REG VAKINIADIANA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 3,
+   "cooperative": "FIFIVA",
+   "destination": "RN2 REG VAKINIADIANA",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : CTPP-RN2-BOX3"
+  },
+  {
+   "axe": "RN2",
+   "box": 4,
+   "cooperative": "MAMI",
+   "destination": "RN2 REG VAKINIADIANA",
+   "statut": "ÉCART – coop présente sur un autre box",
+   "remarque": "Trouvée sur : MAMI-RN2-REG-BOX10"
+  },
+  {
+   "axe": "RN2",
+   "box": 5,
+   "cooperative": "MITSINJO",
+   "destination": "RN2 REG VAKINIADIANA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 6,
+   "cooperative": "TRANS TAFITA",
+   "destination": "RN2 MORAMANGA",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : BESADY-RN2-NAT-BOX06"
+  },
+  {
+   "axe": "RN2",
+   "box": 7,
+   "cooperative": "KOMPIMA",
+   "destination": "RN2 MORAMANGA",
+   "statut": "ÉCART – coop présente sur un autre box",
+   "remarque": "Trouvée sur : 1KOMPIMA-RN2-NAT-BOX14"
+  },
+  {
+   "axe": "RN2",
+   "box": 8,
+   "cooperative": "KOFIMA",
+   "destination": "RN2 MORAMANGA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 9,
+   "cooperative": "KOFIMANGA",
+   "destination": "RN2 MORAMANGA",
+   "statut": "ÉCART – coop présente sur un autre box",
+   "remarque": "Trouvée sur : 1KOFIMANGA-RN2-NAT-BOX34, KOFIMANGA-RN2-BOX17"
+  },
+  {
+   "axe": "RN2",
+   "box": 10,
+   "cooperative": "MAMI",
+   "destination": "RN2 MORAMANGA",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : FIFIABE-RN2-NAT-BOX10"
+  },
+  {
+   "axe": "RN2",
+   "box": 11,
+   "cooperative": "SONATRA",
+   "destination": "RN44 ALAOTRA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 12,
+   "cooperative": "COTRASUD",
+   "destination": "RN44 ALAOTRA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 13,
+   "cooperative": "FIAKROLAC",
+   "destination": "RN44 ALAOTRA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 14,
+   "cooperative": "TRANS FANIRY",
+   "destination": "RN44 ALAOTRA",
+   "statut": "OK – catalogue sans produit",
+   "remarque": "Autre coop sur ce box : 1KOMPIMA-RN2-NAT-BOX14"
+  },
+  {
+   "axe": "RN2",
+   "box": 15,
+   "cooperative": "KOFIANDRY",
+   "destination": "RN44 ALAOTRA",
+   "statut": "ABSENT du site",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 16,
+   "cooperative": "KOFIA + KOFILAC",
+   "destination": "RN44 ALAOTRA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 17,
+   "cooperative": "FIFIMA",
+   "destination": "RN44 ALAOTRA",
+   "statut": "ÉCART – autre coopérative sur ce box",
+   "remarque": "Catalogue(s) du site sur ce box : KOFIMANGA-RN2-BOX17"
+  },
+  {
+   "axe": "RN2",
+   "box": 18,
+   "cooperative": "KOPFMM",
+   "destination": "RN44 ALAOTRA",
+   "statut": "ABSENT du site",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 19,
+   "cooperative": "TRANS BOUHIER",
+   "destination": "RN2 TOAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 20,
+   "cooperative": "TRANS ROUTE",
+   "destination": "RN2 TOAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 21,
+   "cooperative": "SAFIDIKO",
+   "destination": "RN2 TOAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 22,
+   "cooperative": "SONATRA",
+   "destination": "RN2 TOAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 23,
+   "cooperative": "COTRAG",
+   "destination": "RN2 TOAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 24,
+   "cooperative": "TRANS ALPHA PLUS",
+   "destination": "RN2 TOAMASINA",
+   "statut": "OK",
+   "remarque": "Doublon sur le site : TRANS ALPHA PLUS-RN2-BOX24"
+  },
+  {
+   "axe": "RN2",
+   "box": 25,
+   "cooperative": "FIFIABE",
+   "destination": "RN2 TOAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 26,
+   "cooperative": "CTPP + SANTATRA",
+   "destination": "RN2 TOAMASINA",
+   "statut": "ÉCART – autre coopérative sur ce box",
+   "remarque": "Catalogue(s) du site sur ce box : 1TRANS JIABY-RN2-NAT-BOX26 | Coop prévue trouvée sur : CTPP-RN2-BOX3"
+  },
+  {
+   "axe": "RN2",
+   "box": 27,
+   "cooperative": "TRANS JIABY",
+   "destination": "RN2 TOAMASINA",
+   "statut": "ÉCART – coop présente sur un autre box",
+   "remarque": "Trouvée sur : 1TRANS JIABY-RN2-NAT-BOX26"
+  },
+  {
+   "axe": "RN2",
+   "box": 28,
+   "cooperative": "FIMPIMA",
+   "destination": "RN2 TOAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 29,
+   "cooperative": "KOFIMA",
+   "destination": "RN2 TOAMASINA",
+   "statut": "ÉCART – coop présente sur un autre box",
+   "remarque": "Trouvée sur : 1KOFIMA-RN2-BOX8"
+  },
+  {
+   "axe": "RN2",
+   "box": 30,
+   "cooperative": "ZIZAH TRANS",
+   "destination": "RN2 TOAMASINA",
+   "statut": "ABSENT du site",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 31,
+   "cooperative": "MADA VOYAGE",
+   "destination": "RN2 TOAMASINA",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : COTRANSAM-RN2-NAT-BOX31"
+  },
+  {
+   "axe": "RN2",
+   "box": 32,
+   "cooperative": "COTRANSAM",
+   "destination": "RN2 TOAMASINA",
+   "statut": "OK – nom proche à vérifier",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 33,
+   "cooperative": "CTVA",
+   "destination": "RN2 TOAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 34,
+   "cooperative": "KOFIMANGA",
+   "destination": "RN2 TOAMASINA",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : 1UTA - RN2 - BOX34"
+  },
+  {
+   "axe": "RN2",
+   "box": 35,
+   "cooperative": "COTRAMADY 200",
+   "destination": "RN2 TOAMASINA",
+   "statut": "ABSENT du site",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 36,
+   "cooperative": "ANJARA TRANS",
+   "destination": "RN2 TOAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN2",
+   "box": 37,
+   "cooperative": "KOFMAD",
+   "destination": "RN2 TOAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 1,
+   "cooperative": "COTRAMA",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 2,
+   "cooperative": "TRANS BESADY",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 3,
+   "cooperative": "FIMPIMA",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 4,
+   "cooperative": "KOFIAM",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : 1KOFIFI-RN7-NAT-BOX4"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 5,
+   "cooperative": "KOFIAM (suite)",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 6,
+   "cooperative": "KOFIAM (suite)",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 7,
+   "cooperative": "SOATRANS",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 8,
+   "cooperative": "MADATRANS + MADARAPIDE",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 9,
+   "cooperative": "COTRAFIA",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : MADARAPIDE-RN7-NAT-BOX9"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 10,
+   "cooperative": "TRANS 47",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 11,
+   "cooperative": "COTRAMADY 200",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": "Doublon sur le site : COTRAMAD-RN7-BOX11"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 12,
+   "cooperative": "KOFISA",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 13,
+   "cooperative": "COTRANSMA",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 14,
+   "cooperative": "SANTATRA",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 15,
+   "cooperative": "STATO",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 16,
+   "cooperative": "SAFIDIKO",
+   "destination": "RN7 NAT",
+   "statut": "ÉCART – autre coopérative sur ce box",
+   "remarque": "Catalogue(s) du site sur ce box : 1STATO-RN7-NAT-BOX15-16 | Coop prévue trouvée sur : 1SAFIDIKO RN7 NAT BOX 27"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 17,
+   "cooperative": "KOPFMM",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 18,
+   "cooperative": "KOPFMM (suite)",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : 1TRANS BESADY-RN7-BOX18"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 19,
+   "cooperative": "KOPFMM (suite)",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : 1TRANS BESADY BOX 19"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 20,
+   "cooperative": "TRANS TSY TARA",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : 1TRANS BESADY BOX 20"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 21,
+   "cooperative": "COTRAG",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : FIMPIA RN7 BOX 21"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 22,
+   "cooperative": "FIFIABE",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : FIMPIA FANDRIANA - RN7 - BOX 22"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 23,
+   "cooperative": "KOFIFI",
+   "destination": "RN7 NAT",
+   "statut": "ÉCART – autre coopérative sur ce box",
+   "remarque": "Catalogue(s) du site sur ce box : 1MAFIO-RN7-NAT-BOX23, 1MAFIO-RN7-SUD-EST-NAT-BOX23, KOFIAM-RN7-NAT-BOX23 | Coop prévue trouvée sur : 1KOFIFI-RN7-NAT-BOX4"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 24,
+   "cooperative": "MAFIO",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : 1KOFIAM-RN7-NAT-BOX24"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 25,
+   "cooperative": "TRANS MANEVA",
+   "destination": "RN7 NAT",
+   "statut": "ÉCART – autre coopérative sur ce box",
+   "remarque": "Catalogue(s) du site sur ce box : 1KOFIAM-RN7-NAT-BOX25"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 26,
+   "cooperative": "TRANS WELL",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 27,
+   "cooperative": "STAT",
+   "destination": "RN7 NAT",
+   "statut": "OK – catalogue sans produit",
+   "remarque": "Autre coop sur ce box : 1SAFIDIKO RN7 NAT BOX 27"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 28,
+   "cooperative": "FIFITAFA",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 29,
+   "cooperative": "MAMI",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 30,
+   "cooperative": "COTRANSAM",
+   "destination": "RN7 NAT",
+   "statut": "ÉCART – coop présente sur un autre box",
+   "remarque": "Trouvée sur : COTRANSAM-RN7-NAT-BOX31"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 31,
+   "cooperative": "COTRANSAM (suite)",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 32,
+   "cooperative": "TRANS DENIS",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 33,
+   "cooperative": "CTPP",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": "Doublon sur le site : CTPP-RN7-NAT-BOX33"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 34,
+   "cooperative": "TRANS JIABY",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 35,
+   "cooperative": "CRISTAL + TANJONA",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": "Doublon sur le site : CRYSTAL TRANSPORT-RN7-NAT-BOX35; Autre coop sur ce box : 1SONATRA-RN7-NAT-BOX35"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 36,
+   "cooperative": "COTRAFA",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : 1SONATRA-MENABE-BOX36, SONATRA-RN7-NAT-BOX36-37"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 37,
+   "cooperative": "BANDE BLEUS",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : SONATRA-RN7-NAT-BOX36-37"
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 38,
+   "cooperative": "SONATRA",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 39,
+   "cooperative": "SONATRA (suite)",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 40,
+   "cooperative": "SONATRA (suite)",
+   "destination": "RN7 NAT",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 41,
+   "cooperative": "KOFMAD",
+   "destination": "RN7 NAT",
+   "statut": "ABSENT du site",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 NAT",
+   "box": 42,
+   "cooperative": "TRANS ROUTE",
+   "destination": "RN7 NAT",
+   "statut": "OK – catalogue sans produit",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 1,
+   "cooperative": "COMATRANS",
+   "destination": "RN7 TAPADALANA",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : FIFIMAVA-RN7-REG-BOX1"
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 2,
+   "cooperative": "KOFITAM",
+   "destination": "RN7 TAPADALANA",
+   "statut": "ÉCART – catalogue sans n° de box",
+   "remarque": "Catalogue sans n° de box : KOFITAM"
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 3,
+   "cooperative": "TRANSWEL",
+   "destination": "RN7 TAPADALANA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 4,
+   "cooperative": "COSOTRAFA",
+   "destination": "RN7 TAPADALANA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 5,
+   "cooperative": "SOA TRANS",
+   "destination": "RN7 TAPADALANA",
+   "statut": "ABSENT du site",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 6,
+   "cooperative": "TSANTA FIDERANA",
+   "destination": "RN7 TAPADALANA",
+   "statut": "ÉCART – autre coopérative sur ce box",
+   "remarque": "Catalogue(s) du site sur ce box : COTRANSMAR-RN7-REG-BOX6 | Catalogue sans n° de box : TSANTA FIDERANA-RN7-REG"
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 7,
+   "cooperative": "COTRANSAM",
+   "destination": "RN7 TAPADALANA",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : 1KOFIBE-RN7-REG-BOX7"
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 8,
+   "cooperative": "COTRAM",
+   "destination": "RN7 TAPADALANA",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : 1KOFIABE-RN7-REG-BOX08"
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 9,
+   "cooperative": "COTRANSMAR",
+   "destination": "RN7 TAPADALANA",
+   "statut": "ÉCART – autre coopérative sur ce box",
+   "remarque": "Catalogue(s) du site sur ce box : KOTAFITA-RN7-REG-BOX9 | Coop prévue trouvée sur : COTRANSMAR-RN7-REG-BOX6"
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 10,
+   "cooperative": "FIFIABE",
+   "destination": "RN7 TAPADALANA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 11,
+   "cooperative": "TRANS MINO",
+   "destination": "RN7 TAPADALANA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 12,
+   "cooperative": "KOFIABE",
+   "destination": "RN7 TAPADALANA",
+   "statut": "ÉCART – coop présente sur un autre box",
+   "remarque": "Trouvée sur : 1KOFIABE-RN7-REG-BOX08"
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 13,
+   "cooperative": "SANTATRA",
+   "destination": "RN7 TAPADALANA",
+   "statut": "ÉCART – coop présente sur un autre box",
+   "remarque": "Trouvée sur : SANTATRA-RN7-REG-BOX14"
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 14,
+   "cooperative": "TRANS ROUTE",
+   "destination": "RN7 NATIONAL",
+   "statut": "ÉCART – autre coopérative sur ce box",
+   "remarque": "Catalogue(s) du site sur ce box : SANTATRA-RN7-REG-BOX14 | Coop prévue trouvée sur : 1TRANS ROUTE-RN7-REG-BOX32"
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 15,
+   "cooperative": "KOFMAD",
+   "destination": "RN7 NATIONAL",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 16,
+   "cooperative": "SONATRA RN7",
+   "destination": "RN7 NATIONAL",
+   "statut": "OK – nom proche à vérifier",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 17,
+   "cooperative": "SONATRA RN7",
+   "destination": "RN7 NATIONAL",
+   "statut": "OK – nom proche à vérifier",
+   "remarque": "Autre coop sur ce box : FICOTRANS-RN7-REG-BOX17"
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 18,
+   "cooperative": "SONATRA RN7",
+   "destination": "RN7 NATIONAL",
+   "statut": "OK – nom proche à vérifier",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 19,
+   "cooperative": "KAMBANA",
+   "destination": "REG ANDRAMASINA",
+   "statut": "OK",
+   "remarque": "Doublon sur le site : KAMBANA-RN7-REG-BOX19"
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 20,
+   "cooperative": "VALI",
+   "destination": "REG ANDRAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 21,
+   "cooperative": "KOFIANT",
+   "destination": "REG ANDRAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 22,
+   "cooperative": "COTRAHEA",
+   "destination": "REG ANDRAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 23,
+   "cooperative": "COTRAVA",
+   "destination": "REG ANDRAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 24,
+   "cooperative": "CTPP",
+   "destination": "REG ANDRAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 25,
+   "cooperative": "MADATRANS",
+   "destination": "REG ANDRAMASINA",
+   "statut": "OK",
+   "remarque": "Autre coop sur ce box : 1TRANS MANEVA-RN7-REG-BOX25"
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 26,
+   "cooperative": "VANOFOTSY",
+   "destination": "REG ANDRAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 27,
+   "cooperative": "TRANS DENIS",
+   "destination": "REG ANDRAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 28,
+   "cooperative": "FARATSIHO BUS",
+   "destination": "REG ANDRAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 29,
+   "cooperative": "AZAR TRANS",
+   "destination": "REG ANDRAMASINA",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 30,
+   "cooperative": "KOFIANTASOA",
+   "destination": "REG ANDRAMASINA",
+   "statut": "OK",
+   "remarque": "Doublon sur le site : 1KOFIANTASOA-RN7-REG-BOX30, KOFIANTASOA-RN7-REG-BOX30"
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 31,
+   "cooperative": "FARATSIHO TRANS",
+   "destination": "REG FARATSIHO",
+   "statut": "OK",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 32,
+   "cooperative": "VOPIAFA",
+   "destination": "REG FARATSIHO",
+   "statut": "OK – catalogue sans produit",
+   "remarque": "Autre coop sur ce box : 1TRANS ROUTE-RN7-REG-BOX32"
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 33,
+   "cooperative": "KOFAFIAVA",
+   "destination": "REG FARATSIHO",
+   "statut": "OK – catalogue sans produit",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 34,
+   "cooperative": "(box libre)",
+   "destination": null,
+   "statut": "Box libre (non attribué)",
+   "remarque": "Catalogue sur ce box : AFA EXPRESS-RN7-REG-BOX34"
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 35,
+   "cooperative": "(box libre)",
+   "destination": null,
+   "statut": "Box libre (non attribué)",
+   "remarque": null
+  },
+  {
+   "axe": "RN7 REG",
+   "box": 36,
+   "cooperative": "(box libre)",
+   "destination": null,
+   "statut": "Box libre (non attribué)",
+   "remarque": null
+  }
+ ]
+}
