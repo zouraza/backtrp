@@ -6,18 +6,22 @@ import { createParse, deleteParse, findAllParse, updateParse, type ParseObject }
 
 type AnyRecord = Record<string, any>;
 type ModelApi = {
+  [operation: string]: any;
   findMany<T = any>(args?: AnyRecord): Promise<T[]>;
   findFirst<T = any>(args?: AnyRecord): Promise<T | null>;
   findUnique<T = any>(args?: AnyRecord): Promise<T | null>;
   findUniqueOrThrow<T = any>(args?: AnyRecord): Promise<T>;
+  findFirstOrThrow<T = any>(args?: AnyRecord): Promise<T>;
   count(args?: AnyRecord): Promise<number>;
   create<T = any>(args?: AnyRecord): Promise<T>;
   createMany(args?: AnyRecord): Promise<{ count: number }>;
   update<T = any>(args?: AnyRecord): Promise<T>;
   updateMany(args?: AnyRecord): Promise<{ count: number }>;
+  upsert<T = any>(args?: AnyRecord): Promise<T>;
   delete<T = any>(args?: AnyRecord): Promise<T>;
   deleteMany(args?: AnyRecord): Promise<{ count: number }>;
   groupBy<T = any>(args?: AnyRecord): Promise<T[]>;
+  aggregate(args?: AnyRecord): Promise<AnyRecord>;
 };
 const CLASS_NAMES: Record<string, string> = {
   cooperative: "CppCooperative", city: "CppVille", arret: "CppBusArret",
@@ -76,14 +80,17 @@ function modelApi(model: string): ModelApi {
     async findFirst<T = any>(args: AnyRecord = {}) { return (await api.findMany<T>({ ...args, take: 1 }))[0] ?? null; },
     async findUnique<T = any>(args: AnyRecord = {}) { const id = args.where?.id ?? args.where?.objectId; return id ? (await findAllParse<ParseObject>(klass, { objectId: String(id) })).map(fromParse)[0] as T ?? null : api.findFirst<T>(args); },
     async findUniqueOrThrow<T = any>(args: AnyRecord = {}) { const row = await api.findUnique<T>(args); if (!row) throw new Error(`${klass} introuvable`); return row; },
+    async findFirstOrThrow<T = any>(args: AnyRecord = {}) { const row = await api.findFirst<T>(args); if (!row) throw new Error(`${klass} introuvable`); return row; },
     async count(args: AnyRecord = {}) { return (await api.findMany({ where: args.where })).length; },
     async create<T = any>(args: AnyRecord = {}) { return fromParse(await createParse<ParseObject>(klass, cleanData(args.data ?? {})) as AnyRecord) as T; },
     async createMany(args: AnyRecord = {}) { for (const data of args.data ?? []) await createParse(klass, cleanData(data)); return { count: (args.data ?? []).length }; },
     async update<T = any>(args: AnyRecord = {}) { const id = String(args.where?.id ?? args.where?.objectId); return fromParse(await updateParse<ParseObject>(klass, id, cleanData(args.data ?? {})) as AnyRecord) as T; },
     async updateMany(args: AnyRecord = {}) { const rows = await api.findMany({ where: args.where }); for (const row of rows) await updateParse(klass, row.id, cleanData(args.data ?? {})); return { count: rows.length }; },
+    async upsert<T = any>(args: AnyRecord = {}) { const existing = await api.findFirst(args); if (existing?.id) return api.update<T>({ where: { id: existing.id }, data: args.update ?? {} }); return api.create<T>({ data: args.create ?? {} }); },
     async delete<T = any>(args: AnyRecord = {}) { const id = String(args.where?.id ?? args.where?.objectId); await deleteParse(klass, id); return { id, objectId: id } as T; },
     async deleteMany(args: AnyRecord = {}) { const rows = await api.findMany({ where: args.where }); for (const row of rows) await deleteParse(klass, row.id); return { count: rows.length }; },
     async groupBy<T = any>(args: AnyRecord = {}) { const rows = await api.findMany({ where: args.where }); const fields: string[] = args.by ?? []; const groups = new Map<string, AnyRecord>(); for (const row of rows) { const key = JSON.stringify(fields.map((f) => row[f])); const group = groups.get(key) ?? Object.fromEntries(fields.map((f) => [f, row[f]])); group._count = { ...(group._count ?? {}), _all: (group._count?._all ?? 0) + 1 }; groups.set(key, group); } return [...groups.values()] as T[]; },
+    async aggregate(args: AnyRecord = {}) { const rows = await api.findMany({ where: args.where }); const result: AnyRecord = {}; if (args._count) result._count = rows.length; for (const key of ["_sum", "_avg", "_min", "_max"]) if (args[key]) result[key] = Object.fromEntries(Object.keys(args[key]).map((field) => [field, null])); return result; },
   };
   return api;
 }

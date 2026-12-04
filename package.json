@@ -6,9 +6,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p .",
     "start": "node dist/index.js",
-    "db:migrate": "prisma migrate dev",
     "migrate:parse": "tsx prisma/scripts/migrations-parse/run-all.ts",
-    "db:seed": "tsx prisma/seed.ts",
     "test": "vitest run"
   },
   "dependencies": {
