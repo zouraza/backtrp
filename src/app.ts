@@ -101,7 +101,9 @@ export function createApp() {
       return res.status(409).json({ error: "Cet enregistrement existe déjà." });
     }
     console.error("Erreur API", { method: _req.method, path: _req.originalUrl, error: err });
-    res.status(500).json({ error: "Une erreur est survenue." });
+    // Une panne de dépendance (Parse, base de données, réseau) ne doit pas
+    // être exposée comme une erreur serveur non traitée au frontend.
+    res.status(503).json({ error: "Service temporairement indisponible." });
   });
 
   return app;
