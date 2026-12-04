@@ -104,8 +104,9 @@ export function createApp() {
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
             return res.status(409).json({ error: "Cet enregistrement existe déjà." });
         }
-        console.error(err);
-        res.status(500).json({ error: "Une erreur est survenue." });
+        const detail = err instanceof Error ? err.message : String(err);
+        console.error("Erreur API", { method: _req.method, path: _req.originalUrl, error: detail });
+        res.status(503).json({ error: "Service temporairement indisponible.", detail });
     });
     return app;
 }

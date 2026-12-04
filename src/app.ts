@@ -100,10 +100,11 @@ export function createApp() {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       return res.status(409).json({ error: "Cet enregistrement existe déjà." });
     }
-    console.error("Erreur API", { method: _req.method, path: _req.originalUrl, error: err });
+    const detail = err instanceof Error ? err.message : String(err);
+    console.error("Erreur API", { method: _req.method, path: _req.originalUrl, error: detail });
     // Une panne de dépendance (Parse, base de données, réseau) ne doit pas
     // être exposée comme une erreur serveur non traitée au frontend.
-    res.status(503).json({ error: "Service temporairement indisponible." });
+    res.status(503).json({ error: "Service temporairement indisponible.", detail });
   });
 
   return app;
