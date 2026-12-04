@@ -100,7 +100,7 @@ export function createApp() {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       return res.status(409).json({ error: "Cet enregistrement existe déjà." });
     }
-    console.error(err);
+    console.error("Erreur API", { method: _req.method, path: _req.originalUrl, error: err });
     res.status(500).json({ error: "Une erreur est survenue." });
   });
 

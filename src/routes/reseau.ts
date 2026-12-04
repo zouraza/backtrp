@@ -37,12 +37,23 @@ reseauRouter.get(
   "/villes",
   ah(async (req, res) => {
     const search = searchParam(req);
-    const villes = await prisma.city.findMany({
-      where: search ? { OR: [{ name: { contains: search, mode: "insensitive" } }, { code: { contains: search, mode: "insensitive" } }, { region: { contains: search, mode: "insensitive" } }] } : {},
-      orderBy: { name: "asc" },
-      include: { _count: { select: { arrets: true, reseauDeparts: true, reseauArrivees: true } } },
-    });
-    res.json(villes);
+    const rows = await findAllParse<ParseObject & Record<string, any>>("CppVille");
+    const needle = search?.toLocaleLowerCase();
+    res.json(rows
+      .filter((v) => !needle || `${v.name ?? ""} ${v.code ?? ""} ${v.region ?? ""}`.toLocaleLowerCase().includes(needle))
+      .filter((v) => v.actif !== false)
+      .map((v) => ({
+        id: v.objectId,
+        prismaId: v.prismaId ?? null,
+        name: v.name ?? "",
+        code: v.code ?? "",
+        lat: v.lat ?? null,
+        lng: v.lng ?? null,
+        region: v.region ?? null,
+        actif: v.actif !== false,
+        _count: { arrets: 0, reseauDeparts: 0, reseauArrivees: 0 },
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name)));
   }),
 );
 
@@ -156,8 +167,8 @@ async function findParseArret(id: string) {
   return (await findAllParse<ParseArret>("CppBusArret", { prismaId: id }))[0];
 }
 
-async function parseArretDto(a: ParseArret, passageCount = 0) {
-  const city = (await prisma.city.findUnique({ where: { id: String(a.cityId ?? "") }, select: { id: true, name: true, code: true } })) ?? {
+function parseArretDto(a: ParseArret, cities: Map<string, { id: string; name: string; code: string }> = new Map(), passageCount = 0) {
+  const city = cities.get(String(a.cityId ?? "")) ?? {
     id: String(a.cityId ?? ""), name: String(a.cityName ?? ""), code: "",
   };
   return {
@@ -178,11 +189,23 @@ reseauRouter.get(
     const parseWhere = req.user!.role === "ADMIN" ? {} : { cooperativeId: req.user!.cooperativeId ?? "__aucune__" };
     const parseRows = await findAllParse<ParseArret>("CppBusArret", parseWhere);
     if (parseRows.length) {
-      const lines = await findAllParse<ParseObject & Record<string, any>>("CppLigneTaxibrousse");
+      const [lines, parseCities] = await Promise.all([
+        findAllParse<ParseObject & Record<string, any>>("CppLigneTaxibrousse"),
+        findAllParse<ParseObject & Record<string, any>>("CppVille"),
+      ]);
+      const cities = new Map<string, { id: string; name: string; code: string }>();
+      for (const city of parseCities) {
+        const value = { id: city.objectId, name: String(city.name ?? ""), code: String(city.code ?? "") };
+        cities.set(city.objectId, value);
+        if (city.prismaId) cities.set(String(city.prismaId), value);
+      }
       const countFor = (id: string, prismaId?: string) => lines.reduce((n, line) => n + [...(Array.isArray(line.aller) ? line.aller : []), ...(Array.isArray(line.retour) ? line.retour : [])].filter((p: any) => String(p?.arretId ?? "") === id || String(p?.arretId ?? "") === String(prismaId ?? "")).length, 0);
       const filtered = parseRows.filter((a) => (!villeId || String(a.cityId) === villeId) && (!activite || parseTypesLignes(a.typesLignes).includes(activite)) && (!search || `${a.nom ?? ""} ${a.code ?? ""}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())));
-      return res.json(await Promise.all(filtered.map((a) => parseArretDto(a, countFor(String(a.objectId), a.prismaId)))));
+      return res.json(filtered.map((a) => parseArretDto(a, cities, countFor(String(a.objectId), a.prismaId))));
     }
+    return res.json([]);
+
+    /* Anciennes données Prisma conservées pour migration uniquement.
     const arrets = await prisma.arret.findMany({
       where: {
         AND: [
@@ -197,6 +220,7 @@ reseauRouter.get(
     });
     const coop = req.user!.cooperativeId;
     res.json(arrets.map((a) => ({ ...a, commun: a.cooperativeId === null, modifiable: req.user!.role === "ADMIN" || (!!coop && a.cooperativeId === coop) })));
+    */
   }),
 );
 

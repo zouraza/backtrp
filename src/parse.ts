@@ -173,7 +173,12 @@ export async function findAllParse<T extends ParseObject>(className: string, whe
   const results: T[] = [];
   for (let skip = 0; ; skip += limit) {
     const params = new URLSearchParams({ where: JSON.stringify(where), limit: String(limit), skip: String(skip) });
-    const response = await fetch(`${config.baseUrl}/classes/${encodeURIComponent(className)}?${params}`, { headers: parseHeaders(config, true) });
+    let response: Response;
+    try {
+      response = await fetch(`${config.baseUrl}/classes/${encodeURIComponent(className)}?${params}`, { headers: parseHeaders(config, true) });
+    } catch {
+      throw new HttpError(503, "Le service Parse est temporairement indisponible.");
+    }
     const body = (await response.json().catch(() => ({}))) as { results?: T[]; error?: string };
     if (!response.ok) throw new HttpError(502, `Lecture Parse ${className} impossible : ${body.error ?? response.statusText}`);
     const page = body.results ?? [];
