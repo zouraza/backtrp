@@ -5,7 +5,7 @@
  *  - création : sièges verrouillés par contrainte d'unicité (départ, siège), paiement selon les modes activés.
  */
 import { randomBytes } from "node:crypto";
-import { Prisma, type CanalReservation, type ModeReglement, type TypePrix } from "@prisma/client";
+import type { CanalReservation, ModeReglement, Prisma, TypePrix } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "./db.js";
 import { HttpError } from "./auth.js";
@@ -341,8 +341,8 @@ export async function creerReservation(input: ReservationInput, ctx: { canal: Ca
         include: reservationInclude,
       });
     } catch (e) {
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-        const target = String((e.meta as { target?: unknown })?.target ?? "");
+      if (e && typeof e === "object" && (e as { code?: string }).code === "P2002") {
+        const target = String(((e as { meta?: { target?: unknown } }).meta)?.target ?? "");
         if (target.includes("numero")) continue; // numéro déjà pris : on retire
         throw new HttpError(409, "Une des places vient d'être réservée par quelqu'un d'autre : choisissez-en une autre.");
       }

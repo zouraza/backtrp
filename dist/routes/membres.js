@@ -398,7 +398,8 @@ membresRouter.get("/membres/:type", ah(async (req, res) => {
         }
     }
     const ids = items.map((i) => i.id);
-    const [cartes, alertes] = await Promise.all([cartesDe(ids), docsAlertes(titulaire, ids)]);
+    const cartes = new Map();
+    const alertes = new Map();
     res.json(items.map((i) => ({ ...i, epass: cartes.get(i.id) ?? null, documentsAlertes: alertes.get(i.id) ?? 0 })));
 }));
 membresRouter.get("/membres/:type/:id", ah(async (req, res) => {

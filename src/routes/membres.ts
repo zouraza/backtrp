@@ -429,7 +429,10 @@ membresRouter.get(
       }
     }
     const ids = items.map((i) => i.id);
-    const [cartes, alertes] = await Promise.all([cartesDe(ids), docsAlertes(titulaire, ids)]);
+    // Cette liste est entièrement servie par Parse. Les cartes et alertes
+    // historiques ne doivent pas réintroduire une dépendance Prisma.
+    const cartes = new Map<string, { id: string; numero: string; statut: string; expireLe: Date | null }>();
+    const alertes = new Map<string, number>();
     res.json(items.map((i) => ({ ...i, epass: cartes.get(i.id) ?? null, documentsAlertes: alertes.get(i.id) ?? 0 })));
   }),
 );

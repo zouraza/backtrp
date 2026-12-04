@@ -7,7 +7,7 @@ import { Router, type Request } from "express";
 import { unlink } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { Prisma, type CibleService } from "@prisma/client";
+import type { Prisma, CibleService } from "@prisma/client";
 import { prisma } from "../db.js";
 import { findAllParse, type ParseObject } from "../parse.js";
 import { HttpError, requireAuth, requireRole } from "../auth.js";
@@ -527,7 +527,7 @@ piecesRouter.get(
     await gere(req, pid);
     const formulaireId = typeof req.query.formulaireId === "string" && req.query.formulaireId ? req.query.formulaireId : undefined;
     const items = await prisma.demandePiece.findMany({
-      where: { type: "FORMULAIRE", valeurs: { not: Prisma.AnyNull }, demande: { partenaireId: pid }, ...(formulaireId ? { piece: { formulaireId } } : {}) },
+      where: { type: "FORMULAIRE", valeurs: { not: null }, demande: { partenaireId: pid }, ...(formulaireId ? { piece: { formulaireId } } : {}) },
       include: { piece: { select: { formulaire: { select: { id: true, titre: true, champs: true } } } }, demande: { select: { id: true, numero: true, statut: true, libelleCible: true, cooperative: { select: { name: true } }, operation: { select: { libelle: true } } } } },
       orderBy: { updatedAt: "desc" },
       take: 500,

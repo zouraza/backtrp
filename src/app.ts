@@ -1,7 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import cookieParser from "cookie-parser";
 import { ZodError } from "zod";
-import { Prisma } from "@prisma/client";
 import { HttpError, readSession } from "./auth.js";
 import { authRouter } from "./routes/auth.js";
 import { cooperativeRouter } from "./routes/cooperative.js";
@@ -97,7 +96,7 @@ export function createApp() {
     if (err instanceof ZodError) {
       return res.status(400).json({ error: err.issues[0]?.message ?? "Données invalides.", issues: err.issues });
     }
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+    if (err && typeof err === "object" && (err as { code?: string }).code === "P2002") {
       return res.status(409).json({ error: "Cet enregistrement existe déjà." });
     }
     const detail = err instanceof Error ? err.message : String(err);

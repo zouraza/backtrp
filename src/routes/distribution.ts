@@ -6,7 +6,7 @@
  */
 import { Router, type Request } from "express";
 import { z } from "zod";
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../db.js";
 import { HttpError, requireAuth, requireRole } from "../auth.js";
 import { ah, parseDay } from "../util.js";
@@ -286,7 +286,7 @@ distributionRouter.get(
   ah(async (req, res) => {
     const u = await moi(req);
     // L'intermédiaire agréé voit les voyageurs assurés par son intermédiaire
-    const accordMandataire = u.role === "ORGANISATION" ? await prisma.accordDistribution.findFirst({ where: { mandataireId: u.organisationId ?? "__aucun__", partenaire: { operations: { some: { optionVoyage: { not: Prisma.DbNull } } } } }, select: { partenaireId: true } }) : null;
+    const accordMandataire = u.role === "ORGANISATION" ? await prisma.accordDistribution.findFirst({ where: { mandataireId: u.organisationId ?? "__aucun__", partenaire: { operations: { some: { optionVoyage: { not: null } } } } }, select: { partenaireId: true } }) : null;
     if (u.role === "ORGANISATION" && !accordMandataire) throw new HttpError(403, "Réservé au partenaire et à son intermédiaire agréé.");
     const partenaireId = u.role === "PARTENAIRE" ? u.partenaireId : u.role === "ORGANISATION" ? accordMandataire!.partenaireId : typeof req.query.partenaireId === "string" ? req.query.partenaireId : null;
     if (!partenaireId) throw new HttpError(400, "Choisissez le partenaire.");
