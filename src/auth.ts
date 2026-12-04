@@ -34,7 +34,11 @@ declare global {
 export function setSession(res: Response, user: SessionUser, heures?: number) {
   const maxAge = heures ? heures * 60 * 60 * 1000 : MAX_AGE_MS;
   const token = jwt.sign(user, secret(), { expiresIn: maxAge / 1000 });
-  const httpsCookie = process.env.NODE_ENV === "production" || process.env.COOKIE_SECURE === "true";
+  // Render ne définit pas toujours NODE_ENV. En production HTTPS, le frontend
+  // cross-origin doit recevoir un cookie SameSite=None; Secure.
+  const httpsCookie = process.env.COOKIE_SECURE === "true"
+    || process.env.NODE_ENV === "production"
+    || /^https:\/\//i.test(process.env.WEB_ORIGIN ?? "");
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: httpsCookie ? "none" : "lax",
