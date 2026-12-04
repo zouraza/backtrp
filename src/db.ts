@@ -5,6 +5,20 @@
 import { createParse, deleteParse, findAllParse, updateParse, type ParseObject } from "./parse.js";
 
 type AnyRecord = Record<string, any>;
+type ModelApi = {
+  findMany<T = any>(args?: AnyRecord): Promise<T[]>;
+  findFirst<T = any>(args?: AnyRecord): Promise<T | null>;
+  findUnique<T = any>(args?: AnyRecord): Promise<T | null>;
+  findUniqueOrThrow<T = any>(args?: AnyRecord): Promise<T>;
+  count(args?: AnyRecord): Promise<number>;
+  create<T = any>(args?: AnyRecord): Promise<T>;
+  createMany(args?: AnyRecord): Promise<{ count: number }>;
+  update<T = any>(args?: AnyRecord): Promise<T>;
+  updateMany(args?: AnyRecord): Promise<{ count: number }>;
+  delete<T = any>(args?: AnyRecord): Promise<T>;
+  deleteMany(args?: AnyRecord): Promise<{ count: number }>;
+  groupBy<T = any>(args?: AnyRecord): Promise<T[]>;
+};
 const CLASS_NAMES: Record<string, string> = {
   cooperative: "CppCooperative", city: "CppVille", arret: "CppBusArret",
   ligne: "CppLigneTaxibrousse", ligneReseau: "CppLigneTaxibrousse",
@@ -55,23 +69,27 @@ function sortRows(rows: AnyRecord[], orderBy: AnyRecord | AnyRecord[] | undefine
     return 0;
   });
 }
-function modelApi(model: string) {
+function modelApi(model: string): ModelApi {
   const klass = className(model);
-  const api: AnyRecord = {
-    async findMany(args: AnyRecord = {}) { const rows = (await findAllParse<ParseObject>(klass)).map(fromParse).filter((row) => matchesWhere(row, args.where)); const sorted = sortRows(rows, args.orderBy); const start = args.skip ?? 0; return args.take == null ? sorted.slice(start) : sorted.slice(start, start + args.take); },
-    async findFirst(args: AnyRecord = {}) { return (await api.findMany({ ...args, take: 1 }))[0] ?? null; },
-    async findUnique(args: AnyRecord = {}) { const id = args.where?.id ?? args.where?.objectId; return id ? (await findAllParse<ParseObject>(klass, { objectId: String(id) })).map(fromParse)[0] ?? null : api.findFirst(args); },
-    async findUniqueOrThrow(args: AnyRecord = {}) { const row = await api.findUnique(args); if (!row) throw new Error(`${klass} introuvable`); return row; },
+  const api: ModelApi = {
+    async findMany<T = any>(args: AnyRecord = {}) { const rows = (await findAllParse<ParseObject>(klass)).map(fromParse).filter((row) => matchesWhere(row, args.where)); const sorted = sortRows(rows, args.orderBy); const start = args.skip ?? 0; return (args.take == null ? sorted.slice(start) : sorted.slice(start, start + args.take)) as T[]; },
+    async findFirst<T = any>(args: AnyRecord = {}) { return (await api.findMany<T>({ ...args, take: 1 }))[0] ?? null; },
+    async findUnique<T = any>(args: AnyRecord = {}) { const id = args.where?.id ?? args.where?.objectId; return id ? (await findAllParse<ParseObject>(klass, { objectId: String(id) })).map(fromParse)[0] as T ?? null : api.findFirst<T>(args); },
+    async findUniqueOrThrow<T = any>(args: AnyRecord = {}) { const row = await api.findUnique<T>(args); if (!row) throw new Error(`${klass} introuvable`); return row; },
     async count(args: AnyRecord = {}) { return (await api.findMany({ where: args.where })).length; },
-    async create(args: AnyRecord = {}) { return fromParse(await createParse<ParseObject>(klass, cleanData(args.data ?? {})) as AnyRecord); },
+    async create<T = any>(args: AnyRecord = {}) { return fromParse(await createParse<ParseObject>(klass, cleanData(args.data ?? {})) as AnyRecord) as T; },
     async createMany(args: AnyRecord = {}) { for (const data of args.data ?? []) await createParse(klass, cleanData(data)); return { count: (args.data ?? []).length }; },
-    async update(args: AnyRecord = {}) { const id = String(args.where?.id ?? args.where?.objectId); return fromParse(await updateParse<ParseObject>(klass, id, cleanData(args.data ?? {})) as AnyRecord); },
+    async update<T = any>(args: AnyRecord = {}) { const id = String(args.where?.id ?? args.where?.objectId); return fromParse(await updateParse<ParseObject>(klass, id, cleanData(args.data ?? {})) as AnyRecord) as T; },
     async updateMany(args: AnyRecord = {}) { const rows = await api.findMany({ where: args.where }); for (const row of rows) await updateParse(klass, row.id, cleanData(args.data ?? {})); return { count: rows.length }; },
-    async delete(args: AnyRecord = {}) { const id = String(args.where?.id ?? args.where?.objectId); await deleteParse(klass, id); return { id, objectId: id }; },
+    async delete<T = any>(args: AnyRecord = {}) { const id = String(args.where?.id ?? args.where?.objectId); await deleteParse(klass, id); return { id, objectId: id } as T; },
     async deleteMany(args: AnyRecord = {}) { const rows = await api.findMany({ where: args.where }); for (const row of rows) await deleteParse(klass, row.id); return { count: rows.length }; },
-    async groupBy(args: AnyRecord = {}) { const rows = await api.findMany({ where: args.where }); const fields: string[] = args.by ?? []; const groups = new Map<string, AnyRecord>(); for (const row of rows) { const key = JSON.stringify(fields.map((f) => row[f])); const group = groups.get(key) ?? Object.fromEntries(fields.map((f) => [f, row[f]])); group._count = { ...(group._count ?? {}), _all: (group._count?._all ?? 0) + 1 }; groups.set(key, group); } return [...groups.values()]; },
+    async groupBy<T = any>(args: AnyRecord = {}) { const rows = await api.findMany({ where: args.where }); const fields: string[] = args.by ?? []; const groups = new Map<string, AnyRecord>(); for (const row of rows) { const key = JSON.stringify(fields.map((f) => row[f])); const group = groups.get(key) ?? Object.fromEntries(fields.map((f) => [f, row[f]])); group._count = { ...(group._count ?? {}), _all: (group._count?._all ?? 0) + 1 }; groups.set(key, group); } return [...groups.values()] as T[]; },
   };
   return api;
 }
-const models = new Proxy<Record<string, AnyRecord>>({}, { get: (_target, property: string) => modelApi(property) });
-export const prisma: any = new Proxy(models, { get: (target, property: string) => property === "$transaction" ? async (op: unknown) => Array.isArray(op) ? Promise.all(op) : (op as (tx: any) => unknown)(models) : property === "$disconnect" ? async () => undefined : target[property] });
+const models = new Proxy<Record<string, ModelApi>>({}, { get: (_target, property: string) => modelApi(property) });
+type ParseTransaction = {
+  <T>(op: (tx: any) => Promise<T> | T): Promise<T>;
+  (op: unknown[]): Promise<unknown[]>;
+};
+export const prisma: Record<string, ModelApi> & { $transaction: ParseTransaction; $disconnect: () => Promise<void> } = new Proxy(models, { get: (target, property: string) => property === "$transaction" ? async (op: unknown) => Array.isArray(op) ? Promise.all(op) : (op as (tx: any) => unknown)(models) : property === "$disconnect" ? async () => undefined : target[property] }) as Record<string, ModelApi> & { $transaction: ParseTransaction; $disconnect: () => Promise<void> };

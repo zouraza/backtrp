@@ -311,7 +311,7 @@ distributionRouter.get(
     const departs = new Map<string, { departId: string; heure: string | null; ligne: string; vehicule: string | null; cooperative: string; assures: { reservation: string; siege: number; nom: string; prenom: string | null; cin: string | null }[] }>();
     for (const l of lignes) {
       const r = l.reservation;
-      const d = departs.get(r.departure.id) ?? { departId: r.departure.id, heure: r.departure.heure, ligne: `${r.departure.ligne.origine.name} → ${r.departure.ligne.destination.name}`, vehicule: r.departure.vehicule?.numero ?? null, cooperative: r.cooperative.name, assures: [] };
+      const d: { departId: string; heure: string | null; ligne: string; vehicule: string | null; cooperative: string; assures: { reservation: string; siege: number; nom: string; prenom: string | null; cin: string | null }[] } = departs.get(r.departure.id) ?? { departId: r.departure.id, heure: r.departure.heure, ligne: `${r.departure.ligne.origine.name} → ${r.departure.ligne.destination.name}`, vehicule: r.departure.vehicule?.numero ?? null, cooperative: r.cooperative.name, assures: [] };
       for (const p of r.passagers) d.assures.push({ reservation: r.numero, ...p });
       departs.set(r.departure.id, d);
     }
