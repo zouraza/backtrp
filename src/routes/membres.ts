@@ -365,7 +365,7 @@ membresRouter.get(
     const since = new Date(today().getTime() - 30 * 86400000);
     let items: { id: string; nom: string; prenom: string | null; fonction: string; telephone: string | null; photo: string | null; statut: string; actif: boolean; resume: string; indicateur: number; indicateurLibelle: string; lieu: string | null; equipe?: string | null; matricule?: string | null }[];
     if (titulaire === "PROPRIETAIRE") {
-      if (isParseAuthConfigured()) {
+      if (true) {
         const rows = (await findAllParse<ParseChauffeur>("CppProprietaire", scope))
           .filter((p) => !s || [p.nom, p.email, p.telephone, p.cin].some((v) => typeof v === "string" && v.toLocaleLowerCase().includes(s.toLocaleLowerCase())))
           .sort((a, b) => String(a.nom ?? "").localeCompare(String(b.nom ?? "")));

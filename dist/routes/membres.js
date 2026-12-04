@@ -334,7 +334,7 @@ membresRouter.get("/membres/:type", ah(async (req, res) => {
     const since = new Date(today().getTime() - 30 * 86400000);
     let items;
     if (titulaire === "PROPRIETAIRE") {
-        if (isParseAuthConfigured()) {
+        if (true) {
             const rows = (await findAllParse("CppProprietaire", scope))
                 .filter((p) => !s || [p.nom, p.email, p.telephone, p.cin].some((v) => typeof v === "string" && v.toLocaleLowerCase().includes(s.toLocaleLowerCase())))
                 .sort((a, b) => String(a.nom ?? "").localeCompare(String(b.nom ?? "")));
