@@ -10,7 +10,7 @@ import { unlink } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { lieuSchema, resoudreLieu } from "./locaux.js";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import type { CibleService, CommissionMode, DocumentType, OperationService, Role } from "@prisma/client";
 import { prisma } from "../db.js";
 import { coopScope, HttpError, requireAuth, requireRole } from "../auth.js";
@@ -572,7 +572,7 @@ servicesRouter.post(
     await checkTypeDocument(o.typeDocumentId, o.cible);
     await checkDistribution(partenaireId, o);
     await checkPointsVente(partenaireId, pointVenteIds ?? [], o.tousPointsVente);
-    res.status(201).json(await prisma.operationService.create({ data: { ...o, optionVoyage: o.optionVoyage ?? null, partenaireId, prix: o.gratuit ? 0 : o.prix, pointsVente: { connect: (pointVenteIds ?? []).map((id) => ({ id })) } } }));
+    res.status(201).json(await prisma.operationService.create({ data: { ...o, optionVoyage: o.optionVoyage ?? Prisma.DbNull, partenaireId, prix: o.gratuit ? 0 : o.prix, pointsVente: { connect: (pointVenteIds ?? []).map((id) => ({ id })) } } }));
   }),
 );
 
@@ -587,7 +587,7 @@ servicesRouter.put(
     await checkDistribution(op.partenaireId, o, op.id);
     if (pointVenteIds) await checkPointsVente(op.partenaireId, pointVenteIds, o.tousPointsVente);
     else if (!o.tousPointsVente && !(await prisma.pointVente.count({ where: { operations: { some: { id: op.id } } } }))) throw new HttpError(400, "Choisissez au moins un point de vente, ou rendez l'opération disponible dans tous les points de vente.");
-    res.json(await prisma.operationService.update({ where: { id: op.id }, data: { ...o, optionVoyage: o.optionVoyage ?? null, prix: o.gratuit ? 0 : o.prix, ...(pointVenteIds ? { pointsVente: { set: pointVenteIds.map((id) => ({ id })) } } : {}) } }));
+    res.json(await prisma.operationService.update({ where: { id: op.id }, data: { ...o, optionVoyage: o.optionVoyage ?? Prisma.DbNull, prix: o.gratuit ? 0 : o.prix, ...(pointVenteIds ? { pointsVente: { set: pointVenteIds.map((id) => ({ id })) } } : {}) } }));
   }),
 );
 

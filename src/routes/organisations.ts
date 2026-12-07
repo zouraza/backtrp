@@ -4,14 +4,13 @@
  */
 import { Router, type Request } from "express";
 import { randomBytes } from "node:crypto";
-import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { HttpError, requireAuth, requireRole } from "../auth.js";
 import { ah } from "../util.js";
 import { commissionsConsolidees, verifierPlafond, type CommissionConsolidee } from "../commissions.js";
 import { activiteSchema } from "../activites.js";
-import { createParse, findAllParse, updateParse, type ParseObject } from "../parse.js";
+import { createParse, findAllParse, isParseAuthConfigured, updateParse, type ParseObject } from "../parse.js";
 
 export const organisationsRouter = Router();
 organisationsRouter.use(requireAuth);
@@ -74,6 +73,29 @@ organisationsRouter.get(
   "/organisations",
   requireRole("ADMIN"),
   ah(async (_req, res) => {
+    if (isParseAuthConfigured()) {
+      const [rows, coops, users] = await Promise.all([
+        findAllParse<ParseObject & Record<string, any>>("Organisation"),
+        findAllParse<ParseObject & Record<string, any>>("CppCooperative"),
+        findAllParse<ParseObject & Record<string, any>>("_User", { role: "ORGANISATION" }),
+      ]);
+      const rattachements = new Map<string, number>();
+      for (const coop of coops) for (const id of Array.isArray(coop.organisationIds) ? coop.organisationIds : []) rattachements.set(String(id), (rattachements.get(String(id)) ?? 0) + 1);
+      return res.json(rows.map((o) => ({
+        id: o.objectId,
+        nom: String(o.nom ?? ""),
+        sigle: typeof o.sigle === "string" ? o.sigle : null,
+        type: o.type,
+        description: typeof o.description === "string" ? o.description : null,
+        telephone: typeof o.telephone === "string" ? o.telephone : null,
+        email: typeof o.email === "string" ? o.email : null,
+        arretId: typeof o.arretId === "string" ? o.arretId : null,
+        arret: null,
+        actif: o.actif !== false,
+        commissions: [],
+        _count: { rattachements: rattachements.get(o.objectId) ?? 0, users: users.filter((u) => u.organisationId === o.objectId).length },
+      })).filter((o) => o.nom).sort((a, b) => a.nom.localeCompare(b.nom)));
+    }
     await synchroniserOrganisationParse();
     res.json(
       await prisma.organisation.findMany({
@@ -199,14 +221,29 @@ organisationsRouter.post(
   requireRole("ADMIN"),
   ah(async (req, res) => {
     const id = String(req.params.id);
-    const org = await prisma.organisation.findUnique({ where: { id } });
+    if (!isParseAuthConfigured()) throw new HttpError(503, "Parse Server n'est pas configuré.");
+    const org = (await findAllParse<ParseObject & { nom?: string; type?: string }>("Organisation", { objectId: id }))[0];
     if (!org) throw new HttpError(404, "Organisation introuvable.");
     const { username, displayName: dn } = z.object({ username: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,40}$/, "Identifiant : 3 à 40 caractères (lettres, chiffres, . _ -)."), displayName: optStr(80) }).parse(req.body);
     const motDePasse = motDePasseTemporaire();
-    const u = await prisma.user.create({
-      data: { username, displayName: dn ?? org.nom, role: "ORGANISATION", organisationId: id, passwordHash: await bcrypt.hash(motDePasse, 10), mustChangePassword: true },
+    const parseUser = await createParse<ParseObject>("_User", {
+        username,
+        password: motDePasse,
+        fullName: dn ?? String(org.nom ?? "Organisation"),
+        displayName: dn ?? String(org.nom ?? "Organisation"),
+        role: "ORGANISATION",
+        organisationId: id,
+        organisationNom: org.nom,
+        organisationType: org.type,
+        mustChangePassword: true,
+        actif: true,
+        active: true,
+        isActive: true,
+        disabled: false,
+        isDisabled: false,
+        blocked: false,
     });
-    res.status(201).json({ id: u.id, username: u.username, motDePasseTemporaire: motDePasse });
+    res.status(201).json({ id: parseUser.objectId, username, motDePasseTemporaire: motDePasse, parseObjectId: parseUser.objectId });
   }),
 );
 
@@ -339,8 +376,14 @@ const coopSchema = z.object({
 });
 
 async function checkOrgs(ids: string[]) {
-  const n = await prisma.organisation.count({ where: { id: { in: ids } } });
-  if (n !== new Set(ids).size) throw new HttpError(400, "Organisation de rattachement introuvable.");
+  const uniques = [...new Set(ids)];
+  if (!isParseAuthConfigured()) {
+    const n = await prisma.organisation.count({ where: { id: { in: uniques } } });
+    if (n !== uniques.length) throw new HttpError(400, "Organisation de rattachement introuvable.");
+    return;
+  }
+  const rows = await findAllParse<ParseObject>("Organisation");
+  if (rows.filter((row) => uniques.includes(row.objectId)).length !== uniques.length) throw new HttpError(400, "Organisation de rattachement introuvable dans Parse.");
 }
 
 organisationsRouter.post(
@@ -350,14 +393,33 @@ organisationsRouter.post(
     const d = coopSchema.parse(req.body);
     await checkOrgs(d.organisationIds);
     const motDePasse = motDePasseTemporaire();
-    const passwordHash = await bcrypt.hash(motDePasse, 10);
-    const coop = await prisma.$transaction(async (tx) => {
-      const c = await tx.cooperative.create({ data: { name: d.name, sigle: d.sigle ?? null, phone: d.phone ?? null, email: d.email ?? null, typesLignes: [...new Set(d.typesLignes)], type: "Taxi-brousse" } });
-      await tx.user.create({ data: { username: d.username, displayName: d.name, role: "COOPERATIVE", cooperativeId: c.id, passwordHash, mustChangePassword: true } });
-      if (d.organisationIds.length) await tx.rattachement.createMany({ data: [...new Set(d.organisationIds)].map((organisationId) => ({ organisationId, cooperativeId: c.id })) });
-      return c;
+    const coop = await createParse<ParseObject>("CppCooperative", {
+      name: d.name,
+      sigle: d.sigle ?? null,
+      phone: d.phone ?? null,
+      email: d.email ?? null,
+      type: "Taxi-brousse",
+      typesLignes: JSON.stringify([...new Set(d.typesLignes)]),
+      organisationIds: [...new Set(d.organisationIds)],
+      venteEnLigneActive: false,
     });
-    res.status(201).json({ id: coop.id, name: coop.name, username: d.username, motDePasseTemporaire: motDePasse });
+    await createParse<ParseObject>("_User", {
+      username: d.username,
+      password: motDePasse,
+      displayName: d.name,
+      fullName: d.name,
+      role: "COOPERATIVE",
+      cooperativeId: coop.objectId,
+      cooperativeNom: d.name,
+      mustChangePassword: true,
+      actif: true,
+      active: true,
+      isActive: true,
+      disabled: false,
+      isDisabled: false,
+      blocked: false,
+    });
+    res.status(201).json({ id: coop.objectId, name: d.name, username: d.username, motDePasseTemporaire: motDePasse, parseObjectId: coop.objectId });
   }),
 );
 
@@ -366,8 +428,15 @@ organisationsRouter.put(
   requireRole("ADMIN"),
   ah(async (req, res) => {
     const cooperativeId = String(req.params.id);
-    if (!(await prisma.cooperative.findUnique({ where: { id: cooperativeId } }))) throw new HttpError(404, "Coopérative introuvable.");
     const { organisationIds } = z.object({ organisationIds: z.array(z.string()) }).parse(req.body);
+    if (isParseAuthConfigured()) {
+      const coop = (await findAllParse<ParseObject>("CppCooperative", { objectId: cooperativeId }))[0];
+      if (!coop) throw new HttpError(404, "Coopérative introuvable dans Parse.");
+      await checkOrgs(organisationIds);
+      await updateParse("CppCooperative", cooperativeId, { organisationIds: [...new Set(organisationIds)] });
+      return res.json({ ok: true, parseObjectId: cooperativeId });
+    }
+    if (!(await prisma.cooperative.findUnique({ where: { id: cooperativeId } }))) throw new HttpError(404, "Coopérative introuvable.");
     await checkOrgs(organisationIds);
     // Plafond : commissions CPP + commissions des organisations après changement
     const orgs = await prisma.organisation.findMany({ where: { id: { in: organisationIds }, actif: true }, include: { commissions: { where: { OR: [{ cooperativeId }, { cooperativeId: null }] } } } });

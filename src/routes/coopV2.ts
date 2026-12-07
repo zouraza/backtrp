@@ -9,7 +9,7 @@ import { z } from "zod";
 import type { CommissionType } from "@prisma/client";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../db.js";
-import { createParse, findAllParse, updateParse, type ParseObject } from "../parse.js";
+import { createParse, findAllParse, isParseAuthConfigured, updateParse, type ParseObject } from "../parse.js";
 import { HttpError, requireAuth, requireRole } from "../auth.js";
 import { ah } from "../util.js";
 import { categorieDe, commissionsConsolidees, repartition, simuler, verifierPlafond } from "../commissions.js";
@@ -68,8 +68,25 @@ coopV2Router.get(
   "/cooperatives",
   requireRole("ADMIN"),
   ah(async (_req, res) => {
-    res.json(
-      await prisma.cooperative.findMany({
+    if (isParseAuthConfigured()) {
+      const [rows, orgs, users] = await Promise.all([
+        findAllParse<ParseObject & Record<string, any>>("CppCooperative"),
+        findAllParse<ParseObject & Record<string, any>>("Organisation"),
+        findAllParse<ParseObject & Record<string, any>>("_User", { role: "COOPERATIVE" }),
+      ]);
+      const orgById = new Map(orgs.map((o) => [o.objectId, o]));
+      return res.json(rows.map((c) => ({
+        id: c.objectId,
+        name: String(c.name ?? ""),
+        sigle: typeof c.sigle === "string" ? c.sigle : null,
+        venteEnLigneActive: c.venteEnLigneActive === true,
+        conditionsAccepteesVersion: typeof c.conditionsAccepteesVersion === "number" ? c.conditionsAccepteesVersion : null,
+        rattachements: (Array.isArray(c.organisationIds) ? c.organisationIds : []).map((id: unknown) => orgById.get(String(id))).filter(Boolean).map((o) => ({ organisation: { id: o!.objectId, nom: String(o!.nom ?? ""), sigle: typeof o!.sigle === "string" ? o!.sigle : null, type: o!.type } })),
+        users: users.filter((u) => u.cooperativeId === c.objectId).map((u) => ({ username: String(u.username ?? ""), mustChangePassword: u.mustChangePassword === true })),
+        _count: { commissions: 0, lignesReseau: 0 },
+      })).filter((c) => c.name).sort((a, b) => a.name.localeCompare(b.name)));
+    }
+    const local = await prisma.cooperative.findMany({
         select: {
           id: true, name: true, sigle: true, venteEnLigneActive: true, conditionsAccepteesVersion: true,
           rattachements: { select: { organisation: { select: { id: true, nom: true, sigle: true, type: true } } } },
@@ -77,8 +94,26 @@ coopV2Router.get(
           _count: { select: { commissions: true, lignesReseau: true } },
         },
         orderBy: { name: "asc" },
-      }),
-    );
+      });
+    if (local.length || !isParseAuthConfigured()) return res.json(local);
+
+    // Après migration, Parse peut contenir les coopératives avant la création
+    // de leur miroir Prisma. L'administration doit tout de même les afficher.
+    const rows = await findAllParse<ParseObject & Record<string, any>>("CppCooperative");
+    const items = rows
+      .map((c) => ({
+        id: c.objectId,
+        name: String(c.name ?? ""),
+        sigle: typeof c.sigle === "string" ? c.sigle : null,
+        venteEnLigneActive: c.venteEnLigneActive === true,
+        conditionsAccepteesVersion: typeof c.conditionsAccepteesVersion === "number" ? c.conditionsAccepteesVersion : null,
+        rattachements: [],
+        users: [],
+        _count: { commissions: 0, lignesReseau: 0 },
+      }))
+      .filter((c) => c.name)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    res.json(items);
   }),
 );
 

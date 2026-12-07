@@ -6,13 +6,10 @@ const MAX_AGE_MS = 12 * 60 * 60 * 1000; // 12 h
 export function setSession(res, user, heures) {
     const maxAge = heures ? heures * 60 * 60 * 1000 : MAX_AGE_MS;
     const token = jwt.sign(user, secret(), { expiresIn: maxAge / 1000 });
-    const httpsCookie = process.env.COOKIE_SECURE === "true"
-        || process.env.NODE_ENV === "production"
-        || /^https:\/\//i.test(process.env.WEB_ORIGIN ?? "");
     res.cookie(COOKIE_NAME, token, {
         httpOnly: true,
-        sameSite: httpsCookie ? "none" : "lax",
-        secure: httpsCookie,
+        sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+        secure: process.env.NODE_ENV === "production",
         maxAge,
     });
 }

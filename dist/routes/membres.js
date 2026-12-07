@@ -331,20 +331,24 @@ membresRouter.get("/membres/:type", ah(async (req, res) => {
     const f = typeof req.query.fonction === "string" && req.query.fonction ? req.query.fonction : undefined;
     // Une valeur inconnue de query ne doit jamais parvenir à Prisma comme enum.
     const fChauffeur = titulaire === "CHAUFFEUR" && f ? fonctionChauffeurSchema.parse(f) : undefined;
+    const fPersonnel = titulaire === "PERSONNEL" && f ? fonctionPersonnelSchema.parse(f) : undefined;
     const since = new Date(today().getTime() - 30 * 86400000);
     let items;
     if (titulaire === "PROPRIETAIRE") {
-        if (true) {
+        if (isParseAuthConfigured()) {
             const rows = (await findAllParse("CppProprietaire", scope))
                 .filter((p) => !s || [p.nom, p.email, p.telephone, p.cin].some((v) => typeof v === "string" && v.toLocaleLowerCase().includes(s.toLocaleLowerCase())))
                 .sort((a, b) => String(a.nom ?? "").localeCompare(String(b.nom ?? "")));
-            const ids = rows.map((p) => p.objectId);
-            const vehicules = [];
+            const vehicules = await findAllParse("CppTransportVehicule");
+            const pointerId = (value) => value && typeof value === "object" ? String(value.objectId ?? "") : String(value ?? "");
             const parProprietaire = new Map();
-            for (const v of vehicules)
-                if (v.proprietaireId)
-                    parProprietaire.set(v.proprietaireId, [...(parProprietaire.get(v.proprietaireId) ?? []), v]);
-            items = rows.map((p) => { const vs = parProprietaire.get(p.objectId) ?? []; return { id: p.objectId, nom: String(p.nom ?? ""), prenom: null, fonction: "PROPRIETAIRE", telephone: typeof p.telephone === "string" ? p.telephone : null, photo: typeof p.photoUrl === "string" ? p.photoUrl : null, statut: p.statut === "REJETE" ? "REJETE" : p.statut === "EN_ATTENTE" ? "EN_ATTENTE" : "APPROUVE", actif: p.statut !== "REJETE", resume: vs.map((v) => v.numero).join(", ") || "Aucun véhicule", indicateur: vs.reduce((t, v) => t + v._count.departures, 0), indicateurLibelle: "départs de ses véhicules (30 j)", lieu: null }; });
+            for (const v of vehicules) {
+                const proprietaireId = pointerId(v.proprietaireId ?? v.proprietaire);
+                if (proprietaireId)
+                    parProprietaire.set(proprietaireId, [...(parProprietaire.get(proprietaireId) ?? []), String(v.numero ?? "")]);
+            }
+            items = rows.map((p) => { const vs = parProprietaire.get(p.objectId) ?? []; return { id: p.objectId, nom: String(p.nom ?? ""), prenom: null, fonction: "PROPRIETAIRE", telephone: typeof p.telephone === "string" ? p.telephone : null, photo: typeof p.photoUrl === "string" ? p.photoUrl : null, statut: p.statut === "REJETE" ? "REJETE" : p.statut === "EN_ATTENTE" ? "EN_ATTENTE" : "APPROUVE", actif: p.statut !== "REJETE", resume: vs.filter(Boolean).join(", ") || "Aucun véhicule", indicateur: 0, indicateurLibelle: "départs de ses véhicules (30 j)", lieu: null }; });
+            return res.json(items.map((i) => ({ ...i, epass: null, documentsAlertes: 0 })));
         }
         else {
             const rows = await prisma.proprietaire.findMany({
@@ -374,7 +378,7 @@ membresRouter.get("/membres/:type", ah(async (req, res) => {
     }
     else if (titulaire === "PERSONNEL") {
         const rows = await prisma.personnel.findMany({
-            where: { ...(await perimetrePersonnel(req)), ...(f ? { equipe: f === "__aucune__" ? null : f } : {}), ...(s ? { OR: [{ nom: { contains: s, mode: "insensitive" } }, { prenom: { contains: s, mode: "insensitive" } }, { matricule: { contains: s, mode: "insensitive" } }, { fonction: { contains: s, mode: "insensitive" } }] } : {}) },
+            where: { ...(await perimetrePersonnel(req)), ...(fPersonnel ? { fonction: fPersonnel } : {}), ...(s ? { OR: [{ nom: { contains: s, mode: "insensitive" } }, { prenom: { contains: s, mode: "insensitive" } }, { matricule: { contains: s, mode: "insensitive" } }, { fonction: { contains: s, mode: "insensitive" } }] } : {}) },
             include: { pointVente: { select: { nom: true } } },
             orderBy: [{ equipe: "asc" }, { nom: "asc" }],
         });
@@ -398,8 +402,7 @@ membresRouter.get("/membres/:type", ah(async (req, res) => {
         }
     }
     const ids = items.map((i) => i.id);
-    const cartes = new Map();
-    const alertes = new Map();
+    const [cartes, alertes] = await Promise.all([cartesDe(ids), docsAlertes(titulaire, ids)]);
     res.json(items.map((i) => ({ ...i, epass: cartes.get(i.id) ?? null, documentsAlertes: alertes.get(i.id) ?? 0 })));
 }));
 membresRouter.get("/membres/:type/:id", ah(async (req, res) => {
@@ -438,8 +441,21 @@ const bureauSchema = z.object({
     telephone: optStr(30), email: z.string().trim().email("Email invalide.").nullable().optional().or(z.literal("").transform(() => null)), cin: optStr(30), adresse: optStr(200),
     lieuTravailId: z.string().nullable().optional(), dateEntree: z.coerce.date().nullable().optional(), actif: z.boolean().optional(), ...paiementSchema,
 });
+const FONCTIONS_PERSONNEL = ["DIRECTION", "ADMINISTRATION", "CAISSE", "GUICHET", "ACCUEIL", "LOGISTIQUE", "MAINTENANCE", "PARKING", "SECURITE", "NETTOYAGE", "BAGAGES", "REGULATION", "CONTROLE", "INFORMATIQUE", "COMMUNICATION", "COMPTABILITE", "RESSOURCES_HUMAINES", "AUTRE"];
+const fonctionPersonnelSchema = z.string().trim().min(2).max(60).transform((value) => {
+    const key = value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[’'_-]+/g, " ").replace(/\s+/g, " ").trim();
+    const aliases = {
+        DIRECTEUR: "DIRECTION", ADMIN: "ADMINISTRATION", ADMINISTRATIF: "ADMINISTRATION", CAISSIER: "CAISSE", CAISSIERE: "CAISSE",
+        "AGENT DE CAISSE": "CAISSE", "AGENT DE MAINTENANCE": "MAINTENANCE", MAINTENANCIEN: "MAINTENANCE", "AGENT PARKING": "PARKING",
+        "AGENT DE PARKING": "PARKING", "AGENT DE SECURITE": "SECURITE", SECURITE: "SECURITE", "AGENT LOGISTIQUE": "LOGISTIQUE",
+        "AGENT D ACCUEIL": "ACCUEIL", "AGENT ACCUEIL": "ACCUEIL", BAGAGISTE: "BAGAGES", REGULATEUR: "REGULATION", CONTROLEUR: "CONTROLE",
+        RH: "RESSOURCES_HUMAINES", "RESSOURCES HUMAINES": "RESSOURCES_HUMAINES",
+    };
+    const canonical = aliases[key] ?? (FONCTIONS_PERSONNEL.includes(key) ? key : "AUTRE");
+    return canonical;
+});
 const personnelSchema = z.object({
-    nom: z.string().trim().min(1).max(60).toUpperCase(), prenom: optStr(60), fonction: z.string().trim().min(2).max(60), equipe: optStr(60), matricule: optStr(30),
+    nom: z.string().trim().min(1).max(60).toUpperCase(), prenom: optStr(60), fonction: fonctionPersonnelSchema, equipe: optStr(60), matricule: optStr(30),
     telephone: optStr(30), email: z.string().trim().email("Email invalide.").nullable().optional().or(z.literal("").transform(() => null)), cin: optStr(30), adresse: optStr(200),
     dateNaissance: z.coerce.date().nullable().optional(), dateEntree: z.coerce.date().nullable().optional(), typeContrat: optStr(40), contactUrgence: optStr(120), note: optStr(500),
     pointVenteId: z.string().nullable().optional().transform((v) => (v === undefined ? undefined : v || null)), actif: z.boolean().optional(),

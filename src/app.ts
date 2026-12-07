@@ -1,6 +1,7 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import cookieParser from "cookie-parser";
 import { ZodError } from "zod";
+import { Prisma } from "@prisma/client";
 import { HttpError, readSession } from "./auth.js";
 import { authRouter } from "./routes/auth.js";
 import { cooperativeRouter } from "./routes/cooperative.js";
@@ -34,15 +35,22 @@ import { locauxRouter } from "./routes/locaux.js";
 import { exploitationRouter } from "./routes/exploitation.js";
 import { rapportJson, rapportXlsx, rapportsRouter } from "./routes/rapports.js";
 import multer from "multer";
-import { cors } from "./cors.js";
 
 export function createApp() {
   const app = express();
   app.disable("x-powered-by");
-  app.use(cors({
-    origin: process.env.WEB_ORIGIN,
-    credentials: true,
-  }));
+  const origins = (process.env.WEB_ORIGIN ?? "http://localhost:5180").split(",").map((value) => value.trim()).filter(Boolean);
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && origins.includes(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+      res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS");
+    }
+    if (req.method === "OPTIONS") return res.sendStatus(204);
+    next();
+  });
   app.use(express.json({ limit: "1mb" }));
   app.use(cookieParser());
   app.use(readSession);
@@ -96,14 +104,11 @@ export function createApp() {
     if (err instanceof ZodError) {
       return res.status(400).json({ error: err.issues[0]?.message ?? "Données invalides.", issues: err.issues });
     }
-    if (err && typeof err === "object" && (err as { code?: string }).code === "P2002") {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       return res.status(409).json({ error: "Cet enregistrement existe déjà." });
     }
-    const detail = err instanceof Error ? err.message : String(err);
-    console.error("Erreur API", { method: _req.method, path: _req.originalUrl, error: detail });
-    // Une panne de dépendance (Parse, base de données, réseau) ne doit pas
-    // être exposée comme une erreur serveur non traitée au frontend.
-    res.status(503).json({ error: "Service temporairement indisponible.", detail });
+    console.error(err);
+    res.status(500).json({ error: "Une erreur est survenue." });
   });
 
   return app;

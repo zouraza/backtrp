@@ -23,6 +23,7 @@ const migrations = [
   "./create-document-vehicule-parse.ts",
   "./create-vehicule-equipe-parse.ts",
   "./create-planning-departure-parse.ts",
+  "./migrate-planning-equipe-parse.ts",
 ] as const;
 
 for (const migration of migrations) {

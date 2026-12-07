@@ -28,8 +28,8 @@ export async function proprietaireDe(req) {
             return { partenaireId: p?.prismaId ?? u.partenaireId };
         }
     }
-    if (u.role === "ORGANISATION" && me?.organisationId)
-        return { organisationId: me.organisationId };
+    if (u.role === "ORGANISATION" && (me?.organisationId ?? u.organisationId))
+        return { organisationId: me?.organisationId ?? u.organisationId };
     if (u.role === "ADMIN") {
         const q = (k) => (typeof req.query[k] === "string" && req.query[k] ? String(req.query[k]) : undefined);
         if (q("cooperativeId"))

@@ -1,15 +1,38 @@
 import { Router } from "express";
+import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { clearSession, HttpError, requireAuth, setSession } from "../auth.js";
 import { ah } from "../util.js";
-import { isParseAuthConfigured, loginWithParse, updateParse } from "../parse.js";
+import { createParse, findAllParse, isParseAuthConfigured, loginWithParse, updateParse } from "../parse.js";
+import { prisma } from "../db.js";
 export const authRouter = Router();
 const loginSchema = z.object({ username: z.string().trim().min(1), password: z.string().min(1) });
+/** Reprend un ancien compte Prisma lors de sa première connexion après le passage à Parse. */
+async function reparerCompteParse(username, password) {
+    const local = await prisma.user.findUnique({ where: { username } });
+    if (!local || !(await bcrypt.compare(password, local.passwordHash)))
+        return false;
+    const data = { username: local.username, password, fullName: local.displayName ?? local.username, displayName: local.displayName ?? local.username, role: local.role, cooperativeId: local.cooperativeId, organisationId: local.organisationId, partenaireId: local.partenaireId, mustChangePassword: local.mustChangePassword };
+    const existing = (await findAllParse("_User", { username }))[0];
+    if (existing)
+        await updateParse("_User", existing.objectId, data);
+    else
+        await createParse("_User", data);
+    return true;
+}
 authRouter.post("/login", ah(async (req, res) => {
     const { username, password } = loginSchema.parse(req.body);
     if (!isParseAuthConfigured())
         throw new HttpError(503, "Parse Server n'est pas configuré.");
-    const user = await loginWithParse(username, password);
+    let user;
+    try {
+        user = await loginWithParse(username, password);
+    }
+    catch (error) {
+        if (!(error instanceof HttpError) || error.status !== 401 || !(await reparerCompteParse(username, password)))
+            throw error;
+        user = await loginWithParse(username, password);
+    }
     setSession(res, user, user.sessionHeures);
     res.json({ user: toMe(user) });
 }));

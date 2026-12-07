@@ -6,6 +6,7 @@ import { coopForWrite, coopScope, HttpError, requireAuth, requireRole } from "..
 import { ah, dayKey, parseDay } from "../util.js";
 import { docState } from "./vehicules.js";
 import { activiteParam, filtreDepartsActivite } from "../activites.js";
+import { findAllParse, isParseAuthConfigured, updateParse } from "../parse.js";
 export const planningRouter = Router();
 planningRouter.use(requireAuth);
 const JOURS = ["DIM", "LUN", "MAR", "MER", "JEU", "VEN", "SAM"]; // index = getUTCDay()
@@ -155,6 +156,29 @@ planningRouter.get("/month", ah(async (req, res) => {
     const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0));
     const ligneId = typeof req.query.ligneId === "string" && req.query.ligneId ? req.query.ligneId : undefined;
     const activite = activiteParam(req.query.activite);
+    if (isParseAuthConfigured()) {
+        const idOf = (value) => value && typeof value === "object" ? String(value.objectId ?? "") : String(value ?? "");
+        const isoDate = (value) => value && typeof value === "object" ? String(value.iso ?? "") : String(value ?? "");
+        const cooperativeId = req.user?.cooperativeId ?? "";
+        const departures = await findAllParse("CppPlanningDeparture");
+        const rows = departures.filter((row) => idOf(row.cooperativeId ?? row.cooperative) === cooperativeId && row.statut !== "ANNULE" && (!ligneId || idOf(row.ligneId) === ligneId) && isoDate(row.date) >= start.toISOString() && isoDate(row.date) <= end.toISOString());
+        const days = {};
+        const vehicles = new Set();
+        for (const row of rows) {
+            const key = isoDate(row.date).slice(0, 10);
+            days[key] ??= { prevus: 0, affectes: 0, lignes: {} };
+            days[key].prevus += 1;
+            if (row.vehiculeId) {
+                days[key].affectes += 1;
+                vehicles.add(idOf(row.vehiculeId));
+            }
+            const lineId = idOf(row.ligneId);
+            days[key].lignes[lineId] = (days[key].lignes[lineId] ?? 0) + 1;
+        }
+        const fleetRows = await findAllParse("CppTransportVehicule");
+        const flotte = fleetRows.filter((vehicle) => idOf(vehicle.cooperative ?? vehicle.cooperativeId) === cooperativeId && String(vehicle.status ?? vehicle.statut ?? "").toUpperCase() !== "HORS_SERVICE").length;
+        return res.json({ month, totals: { departs: rows.length, affectes: rows.filter((row) => row.vehiculeId).length, vehiculesUtilises: vehicles.size, flotte, destinations: new Set(rows.map((row) => idOf(row.ligneId))).size }, days });
+    }
     const where = {
         ...coopScope(req),
         date: { gte: start, lte: end },
@@ -208,6 +232,49 @@ function avecRemplissage({ template, planningModel, _count, ...d }) {
 planningRouter.get("/day", ah(async (req, res) => {
     const date = parseDay(String(req.query.date ?? ""));
     const activite = activiteParam(req.query.activite);
+    if (isParseAuthConfigured()) {
+        const idOf = (value) => value && typeof value === "object" ? String(value.objectId ?? "") : String(value ?? "");
+        const isoDate = (value) => value && typeof value === "object" ? String(value.iso ?? "") : String(value ?? "");
+        const cooperativeId = req.user?.cooperativeId ?? "";
+        const [departures, lines, cities, vehicles, chauffeurs] = await Promise.all([
+            findAllParse("CppPlanningDeparture"),
+            findAllParse("CppLigneTaxibrousse"),
+            findAllParse("CppVille"),
+            findAllParse("CppTransportVehicule"),
+            findAllParse("CppChauffeur"),
+        ]);
+        const cityById = new Map(cities.flatMap((city) => [[city.objectId, city], [String(city.prismaId ?? ""), city]]));
+        const lineById = new Map(lines.flatMap((line) => [[line.objectId, line], [String(line.prismaId ?? ""), line]]));
+        const vehicleById = new Map(vehicles.map((vehicle) => [vehicle.objectId, vehicle]));
+        const chauffeurById = new Map(chauffeurs.map((chauffeur) => [chauffeur.objectId, chauffeur]));
+        const result = departures
+            .filter((row) => idOf(row.cooperativeId ?? row.cooperative) === cooperativeId && row.statut !== "ANNULE" && isoDate(row.date).slice(0, 10) === String(req.query.date))
+            .sort((a, b) => String(a.heure ?? "").localeCompare(String(b.heure ?? "")))
+            .map((row) => {
+            const line = lineById.get(idOf(row.ligneId));
+            const originId = idOf(line?.villeDepart ?? line?.origine ?? line?.villeDepartId ?? line?.origineId);
+            const destinationId = idOf(line?.villeArrivee ?? line?.destination ?? line?.villeArriveeId ?? line?.destinationId);
+            const origin = cityById.get(originId);
+            const destination = cityById.get(destinationId);
+            const vehicle = vehicleById.get(idOf(row.vehiculeId));
+            const chauffeur = chauffeurById.get(idOf(row.chauffeurId));
+            return {
+                id: row.objectId,
+                date: isoDate(row.date),
+                heure: row.heure ?? null,
+                slot: Number(row.slot ?? 1),
+                statut: row.statut ?? "PREVU",
+                ligne: { id: idOf(row.ligneId), distanceKm: Number(line?.distanceKm ?? 0), color: line?.couleur ?? line?.color ?? null, origine: { id: originId, name: String(line?.villeDepartNom ?? origin?.name ?? origin?.nom ?? ""), code: String(origin?.code ?? "") }, destination: { id: destinationId, name: String(line?.villeArriveeNom ?? destination?.name ?? destination?.nom ?? ""), code: String(destination?.code ?? "") } },
+                vehicule: vehicle ? { id: vehicle.objectId, numero: String(vehicle.numero ?? ""), placeMax: Number(vehicle.placeMax ?? 0) } : null,
+                chauffeur: chauffeur ? { id: chauffeur.objectId, nom: String(chauffeur.nom ?? ""), prenom: chauffeur.prenom ?? null } : null,
+                capacite: vehicle ? Number(vehicle.placeMax ?? 0) : null,
+                reserves: 0,
+                taux: null,
+                manifeste: null,
+            };
+        });
+        return res.json(result);
+    }
     const departures = await prisma.planningDeparture.findMany({
         where: { ...coopScope(req), date, ...(activite ? await filtreDepartsActivite(activite, coopScope(req).cooperativeId) : {}) },
         include: departureInclude,
@@ -218,6 +285,32 @@ planningRouter.get("/day", ah(async (req, res) => {
 /** Véhicules et chauffeurs affectables à une date (pas hors service, papiers valides, pas déjà pris ce jour-là). */
 planningRouter.get("/available", ah(async (req, res) => {
     const date = parseDay(String(req.query.date ?? ""));
+    if (isParseAuthConfigured()) {
+        const idOf = (value) => value && typeof value === "object" ? String(value.objectId ?? "") : String(value ?? "");
+        const isoDate = (value) => value && typeof value === "object" ? String(value.iso ?? "") : String(value ?? "");
+        const cooperativeId = req.user?.cooperativeId ?? "";
+        const [vehicles, chauffeurs, departures] = await Promise.all([
+            findAllParse("CppTransportVehicule"),
+            findAllParse("CppChauffeur"),
+            findAllParse("CppPlanningDeparture"),
+        ]);
+        const busy = departures.filter((row) => idOf(row.cooperativeId ?? row.cooperative) === cooperativeId && row.statut !== "ANNULE" && isoDate(row.date).slice(0, 10) === String(req.query.date));
+        const busyV = new Map(busy.filter((row) => row.vehiculeId).map((row) => [idOf(row.vehiculeId), row.objectId]));
+        const busyC = new Map(busy.filter((row) => row.chauffeurId).map((row) => [idOf(row.chauffeurId), row.objectId]));
+        return res.json({
+            vehicules: vehicles.filter((vehicle) => idOf(vehicle.cooperative ?? vehicle.cooperativeId) === cooperativeId).map((vehicle) => {
+                const id = vehicle.objectId;
+                const status = String(vehicle.status ?? vehicle.statut ?? "DISPONIBLE").toUpperCase();
+                const departureId = busyV.get(id) ?? null;
+                const motif = status === "HORS_SERVICE" ? "Hors service" : status === "MAINTENANCE" ? "En maintenance" : departureId ? "Déjà affecté ce jour" : null;
+                return { id, numero: String(vehicle.numero ?? ""), placeMax: Number(vehicle.placeMax ?? 0), statut: status, disponible: !motif, motif, departureId };
+            }),
+            chauffeurs: chauffeurs.filter((chauffeur) => idOf(chauffeur.cooperative ?? chauffeur.cooperativeId) === cooperativeId && String(chauffeur.statut ?? "ACTIF").toUpperCase() !== "INACTIF").map((chauffeur) => {
+                const departureId = busyC.get(chauffeur.objectId) ?? null;
+                return { id: chauffeur.objectId, nom: String(chauffeur.nom ?? ""), prenom: chauffeur.prenom ?? null, disponible: !departureId, motif: departureId ? "Déjà affecté ce jour" : null, departureId };
+            }),
+        });
+    }
     const scope = coopScope(req);
     const [vehicules, chauffeurs, busy] = await Promise.all([
         prisma.vehicule.findMany({ where: { ...scope }, include: { documents: true }, orderBy: { numero: "asc" } }),
@@ -273,6 +366,40 @@ const assignSchema = z.object({
     statut: z.enum(["PREVU", "AFFECTE", "PARTI", "ANNULE"]).optional(),
 });
 planningRouter.put("/departures/:id", requireRole("ADMIN", "COOPERATIVE"), ah(async (req, res) => {
+    if (isParseAuthConfigured()) {
+        const idOf = (value) => value && typeof value === "object" ? String(value.objectId ?? "") : String(value ?? "");
+        const isoDate = (value) => value && typeof value === "object" ? String(value.iso ?? "") : String(value ?? "");
+        const body = assignSchema.parse(req.body);
+        const dep = (await findAllParse("CppPlanningDeparture", { objectId: String(req.params.id) }))[0];
+        const cooperativeId = req.user?.cooperativeId ?? "";
+        if (!dep || idOf(dep.cooperativeId ?? dep.cooperative) !== cooperativeId)
+            throw new HttpError(404, "Départ introuvable.");
+        const [vehicles, chauffeurs, departures] = await Promise.all([
+            findAllParse("CppTransportVehicule"),
+            findAllParse("CppChauffeur"),
+            findAllParse("CppPlanningDeparture"),
+        ]);
+        if (body.vehiculeId) {
+            const vehicle = vehicles.find((item) => item.objectId === body.vehiculeId && idOf(item.cooperative ?? item.cooperativeId) === cooperativeId);
+            if (!vehicle)
+                throw new HttpError(400, "Véhicule introuvable dans la coopérative.");
+            const status = String(vehicle.status ?? vehicle.statut ?? "").toUpperCase();
+            if (["HORS_SERVICE", "MAINTENANCE"].includes(status))
+                throw new HttpError(409, `${vehicle.numero ?? "Ce véhicule"} ne peut pas partir : ${status.toLowerCase()}.`);
+            if (departures.some((item) => item.objectId !== dep.objectId && idOf(item.cooperativeId ?? item.cooperative) === cooperativeId && idOf(item.vehiculeId) === body.vehiculeId && isoDate(item.date).slice(0, 10) === isoDate(dep.date).slice(0, 10) && item.statut !== "ANNULE"))
+                throw new HttpError(409, `${vehicle.numero ?? "Ce véhicule"} est déjà affecté à un autre départ ce jour-là.`);
+        }
+        if (body.chauffeurId) {
+            const chauffeur = chauffeurs.find((item) => item.objectId === body.chauffeurId && idOf(item.cooperative ?? item.cooperativeId) === cooperativeId && String(item.statut ?? "ACTIF").toUpperCase() !== "INACTIF");
+            if (!chauffeur)
+                throw new HttpError(400, "Chauffeur introuvable ou inactif.");
+            if (departures.some((item) => item.objectId !== dep.objectId && idOf(item.cooperativeId ?? item.cooperative) === cooperativeId && idOf(item.chauffeurId) === body.chauffeurId && isoDate(item.date).slice(0, 10) === isoDate(dep.date).slice(0, 10) && item.statut !== "ANNULE"))
+                throw new HttpError(409, `${chauffeur.nom ?? "Ce chauffeur"} conduit déjà un autre départ ce jour-là.`);
+        }
+        const data = { ...body, statut: body.statut ?? ((body.vehiculeId ?? dep.vehiculeId) ? "AFFECTE" : "PREVU") };
+        const updated = await updateParse("CppPlanningDeparture", dep.objectId, data);
+        return res.json({ ...updated, capacite: null, reserves: 0, taux: null, manifeste: null });
+    }
     const dep = await prisma.planningDeparture.findFirst({ where: { id: String(req.params.id), ...coopScope(req) } });
     if (!dep)
         throw new HttpError(404, "Départ introuvable.");

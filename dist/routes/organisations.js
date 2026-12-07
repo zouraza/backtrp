@@ -11,7 +11,7 @@ import { HttpError, requireAuth, requireRole } from "../auth.js";
 import { ah } from "../util.js";
 import { commissionsConsolidees, verifierPlafond } from "../commissions.js";
 import { activiteSchema } from "../activites.js";
-import { createParse, findAllParse, updateParse } from "../parse.js";
+import { createParse, findAllParse, isParseAuthConfigured, updateParse } from "../parse.js";
 export const organisationsRouter = Router();
 organisationsRouter.use(requireAuth);
 const optStr = (max) => z.string().trim().max(max).nullable().optional().transform((v) => (v === undefined ? undefined : v ? v : null));
@@ -162,15 +162,31 @@ organisationsRouter.put("/organisations/:id", requireRole("ADMIN"), ah(async (re
 /** Compte utilisateur d'une organisation : mot de passe temporaire renvoyé une seule fois. */
 organisationsRouter.post("/organisations/:id/utilisateurs", requireRole("ADMIN"), ah(async (req, res) => {
     const id = String(req.params.id);
-    const org = await prisma.organisation.findUnique({ where: { id } });
+    if (!isParseAuthConfigured())
+        throw new HttpError(503, "Parse Server n'est pas configuré.");
+    const org = (await findAllParse("Organisation", { objectId: id }))[0];
     if (!org)
         throw new HttpError(404, "Organisation introuvable.");
     const { username, displayName: dn } = z.object({ username: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,40}$/, "Identifiant : 3 à 40 caractères (lettres, chiffres, . _ -)."), displayName: optStr(80) }).parse(req.body);
     const motDePasse = motDePasseTemporaire();
-    const u = await prisma.user.create({
-        data: { username, displayName: dn ?? org.nom, role: "ORGANISATION", organisationId: id, passwordHash: await bcrypt.hash(motDePasse, 10), mustChangePassword: true },
+    const parseUser = await createParse("_User", {
+        username,
+        password: motDePasse,
+        fullName: dn ?? String(org.nom ?? "Organisation"),
+        displayName: dn ?? String(org.nom ?? "Organisation"),
+        role: "ORGANISATION",
+        organisationId: id,
+        organisationNom: org.nom,
+        organisationType: org.type,
+        mustChangePassword: true,
+        actif: true,
+        active: true,
+        isActive: true,
+        disabled: false,
+        isDisabled: false,
+        blocked: false,
     });
-    res.status(201).json({ id: u.id, username: u.username, motDePasseTemporaire: motDePasse });
+    res.status(201).json({ id: parseUser.objectId, username, motDePasseTemporaire: motDePasse, parseObjectId: parseUser.objectId });
 }));
 /* ------------------------------------------------------------------ */
 /* Vue d'une organisation : coopératives rattachées, commissions         */

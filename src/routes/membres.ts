@@ -354,34 +354,28 @@ membresRouter.get(
   "/membres/:type",
   ah(async (req, res) => {
     const { titulaire } = typeDe(req);
-    if (titulaire !== "PERSONNEL" && !isParseAuthConfigured()) {
-      throw new HttpError(503, "Configuration Parse manquante pour les membres.");
-    }
     const scope = titulaire === "PERSONNEL" ? {} : coopScope(req);
     const s = typeof req.query.search === "string" && req.query.search.trim() ? req.query.search.trim() : undefined;
     const f = typeof req.query.fonction === "string" && req.query.fonction ? req.query.fonction : undefined;
     // Une valeur inconnue de query ne doit jamais parvenir à Prisma comme enum.
     const fChauffeur = titulaire === "CHAUFFEUR" && f ? fonctionChauffeurSchema.parse(f) : undefined;
+    const fPersonnel = titulaire === "PERSONNEL" && f ? fonctionPersonnelSchema.parse(f) : undefined;
     const since = new Date(today().getTime() - 30 * 86400000);
     let items: { id: string; nom: string; prenom: string | null; fonction: string; telephone: string | null; photo: string | null; statut: string; actif: boolean; resume: string; indicateur: number; indicateurLibelle: string; lieu: string | null; equipe?: string | null; matricule?: string | null }[];
     if (titulaire === "PROPRIETAIRE") {
-      if (true) {
+      if (isParseAuthConfigured()) {
         const rows = (await findAllParse<ParseChauffeur>("CppProprietaire", scope))
           .filter((p) => !s || [p.nom, p.email, p.telephone, p.cin].some((v) => typeof v === "string" && v.toLocaleLowerCase().includes(s.toLocaleLowerCase())))
           .sort((a, b) => String(a.nom ?? "").localeCompare(String(b.nom ?? "")));
-        // La liste des propriétaires ne dépend pas d'une seconde classe Parse.
-        // Une erreur sur les véhicules ne doit pas rendre tout l'écran indisponible.
-        const vehicules: ParseChauffeur[] = [];
+        const vehicules = await findAllParse<ParseChauffeur>("CppTransportVehicule");
+        const pointerId = (value: unknown) => value && typeof value === "object" ? String((value as { objectId?: unknown }).objectId ?? "") : String(value ?? "");
         const parProprietaire = new Map<string, string[]>();
         for (const v of vehicules) {
-          const proprietaireId = typeof v.proprietaireId === "string"
-            ? v.proprietaireId
-            : v.proprietaire && typeof v.proprietaire === "object"
-              ? String((v.proprietaire as { objectId?: unknown }).objectId ?? "")
-              : "";
+          const proprietaireId = pointerId(v.proprietaireId ?? v.proprietaire);
           if (proprietaireId) parProprietaire.set(proprietaireId, [...(parProprietaire.get(proprietaireId) ?? []), String(v.numero ?? "")]);
         }
-        items = rows.map((p) => { const vs = parProprietaire.get(p.objectId) ?? []; return { id: p.objectId, nom: String(p.nom ?? ""), prenom: null, fonction: "PROPRIETAIRE", telephone: typeof p.telephone === "string" ? p.telephone : null, photo: typeof p.photoUrl === "string" ? p.photoUrl : null, statut: p.statut === "REJETE" ? "REJETE" : p.statut === "EN_ATTENTE" ? "EN_ATTENTE" : "APPROUVE", actif: p.statut !== "REJETE", resume: vs.join(", ") || "Aucun véhicule", indicateur: 0, indicateurLibelle: "départs de ses véhicules (30 j)", lieu: null }; });
+        items = rows.map((p) => { const vs = parProprietaire.get(p.objectId) ?? []; return { id: p.objectId, nom: String(p.nom ?? ""), prenom: null, fonction: "PROPRIETAIRE", telephone: typeof p.telephone === "string" ? p.telephone : null, photo: typeof p.photoUrl === "string" ? p.photoUrl : null, statut: p.statut === "REJETE" ? "REJETE" : p.statut === "EN_ATTENTE" ? "EN_ATTENTE" : "APPROUVE", actif: p.statut !== "REJETE", resume: vs.filter(Boolean).join(", ") || "Aucun véhicule", indicateur: 0, indicateurLibelle: "départs de ses véhicules (30 j)", lieu: null }; });
+        return res.json(items.map((i) => ({ ...i, epass: null, documentsAlertes: 0 })));
       } else {
       const rows = await prisma.proprietaire.findMany({
         where: { ...scope, ...(s ? { OR: [{ nom: { contains: s, mode: "insensitive" } }, { cin: { contains: s } }, { telephone: { contains: s } }] } : {}) },
@@ -407,7 +401,7 @@ membresRouter.get(
       }
     } else if (titulaire === "PERSONNEL") {
       const rows = await prisma.personnel.findMany({
-        where: { ...(await perimetrePersonnel(req)), ...(f ? { equipe: f === "__aucune__" ? null : f } : {}), ...(s ? { OR: [{ nom: { contains: s, mode: "insensitive" } }, { prenom: { contains: s, mode: "insensitive" } }, { matricule: { contains: s, mode: "insensitive" } }, { fonction: { contains: s, mode: "insensitive" } }] } : {}) },
+        where: { ...(await perimetrePersonnel(req)), ...(fPersonnel ? { fonction: fPersonnel } : {}), ...(s ? { OR: [{ nom: { contains: s, mode: "insensitive" } }, { prenom: { contains: s, mode: "insensitive" } }, { matricule: { contains: s, mode: "insensitive" } }, { fonction: { contains: s, mode: "insensitive" } }] } : {}) },
         include: { pointVente: { select: { nom: true } } },
         orderBy: [{ equipe: "asc" }, { nom: "asc" }],
       });
@@ -429,10 +423,7 @@ membresRouter.get(
       }
     }
     const ids = items.map((i) => i.id);
-    // Cette liste est entièrement servie par Parse. Les cartes et alertes
-    // historiques ne doivent pas réintroduire une dépendance Prisma.
-    const cartes = new Map<string, { id: string; numero: string; statut: string; expireLe: Date | null }>();
-    const alertes = new Map<string, number>();
+    const [cartes, alertes] = await Promise.all([cartesDe(ids), docsAlertes(titulaire, ids)]);
     res.json(items.map((i) => ({ ...i, epass: cartes.get(i.id) ?? null, documentsAlertes: alertes.get(i.id) ?? 0 })));
   }),
 );
@@ -476,8 +467,22 @@ const bureauSchema = z.object({
   lieuTravailId: z.string().nullable().optional(), dateEntree: z.coerce.date().nullable().optional(), actif: z.boolean().optional(), ...paiementSchema,
 });
 
+const FONCTIONS_PERSONNEL = ["DIRECTION", "ADMINISTRATION", "CAISSE", "GUICHET", "ACCUEIL", "LOGISTIQUE", "MAINTENANCE", "PARKING", "SECURITE", "NETTOYAGE", "BAGAGES", "REGULATION", "CONTROLE", "INFORMATIQUE", "COMMUNICATION", "COMPTABILITE", "RESSOURCES_HUMAINES", "AUTRE"] as const;
+const fonctionPersonnelSchema = z.string().trim().min(2).max(60).transform((value) => {
+  const key = value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[’'_-]+/g, " ").replace(/\s+/g, " ").trim();
+  const aliases: Record<string, (typeof FONCTIONS_PERSONNEL)[number]> = {
+    DIRECTEUR: "DIRECTION", ADMIN: "ADMINISTRATION", ADMINISTRATIF: "ADMINISTRATION", CAISSIER: "CAISSE", CAISSIERE: "CAISSE",
+    "AGENT DE CAISSE": "CAISSE", "AGENT DE MAINTENANCE": "MAINTENANCE", MAINTENANCIEN: "MAINTENANCE", "AGENT PARKING": "PARKING",
+    "AGENT DE PARKING": "PARKING", "AGENT DE SECURITE": "SECURITE", SECURITE: "SECURITE", "AGENT LOGISTIQUE": "LOGISTIQUE",
+    "AGENT D ACCUEIL": "ACCUEIL", "AGENT ACCUEIL": "ACCUEIL", BAGAGISTE: "BAGAGES", REGULATEUR: "REGULATION", CONTROLEUR: "CONTROLE",
+    RH: "RESSOURCES_HUMAINES", "RESSOURCES HUMAINES": "RESSOURCES_HUMAINES",
+  };
+  const canonical = aliases[key] ?? ((FONCTIONS_PERSONNEL as readonly string[]).includes(key) ? key as (typeof FONCTIONS_PERSONNEL)[number] : "AUTRE");
+  return canonical;
+});
+
 const personnelSchema = z.object({
-  nom: z.string().trim().min(1).max(60).toUpperCase(), prenom: optStr(60), fonction: z.string().trim().min(2).max(60), equipe: optStr(60), matricule: optStr(30),
+  nom: z.string().trim().min(1).max(60).toUpperCase(), prenom: optStr(60), fonction: fonctionPersonnelSchema, equipe: optStr(60), matricule: optStr(30),
   telephone: optStr(30), email: z.string().trim().email("Email invalide.").nullable().optional().or(z.literal("").transform(() => null)), cin: optStr(30), adresse: optStr(200),
   dateNaissance: z.coerce.date().nullable().optional(), dateEntree: z.coerce.date().nullable().optional(), typeContrat: optStr(40), contactUrgence: optStr(120), note: optStr(500),
   pointVenteId: z.string().nullable().optional().transform((v) => (v === undefined ? undefined : v || null)), actif: z.boolean().optional(),

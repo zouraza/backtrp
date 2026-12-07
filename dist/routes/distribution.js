@@ -268,7 +268,7 @@ distributionRouter.post("/services/releves/regler", requireRole("ADMIN", "PARTEN
 distributionRouter.get("/services/bordereau-assures", requireRole("ADMIN", "PARTENAIRE", "ORGANISATION"), ah(async (req, res) => {
     const u = await moi(req);
     // L'intermédiaire agréé voit les voyageurs assurés par son intermédiaire
-    const accordMandataire = u.role === "ORGANISATION" ? await prisma.accordDistribution.findFirst({ where: { mandataireId: u.organisationId ?? "__aucun__", partenaire: { operations: { some: { optionVoyage: { not: null } } } } }, select: { partenaireId: true } }) : null;
+    const accordMandataire = u.role === "ORGANISATION" ? await prisma.accordDistribution.findFirst({ where: { mandataireId: u.organisationId ?? "__aucun__", partenaire: { operations: { some: { optionVoyage: { not: Prisma.DbNull } } } } }, select: { partenaireId: true } }) : null;
     if (u.role === "ORGANISATION" && !accordMandataire)
         throw new HttpError(403, "Réservé au partenaire et à son intermédiaire agréé.");
     const partenaireId = u.role === "PARTENAIRE" ? u.partenaireId : u.role === "ORGANISATION" ? accordMandataire.partenaireId : typeof req.query.partenaireId === "string" ? req.query.partenaireId : null;

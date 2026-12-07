@@ -16,6 +16,7 @@ import { SAFE_NAME, UPLOAD_DIR, upload } from "../uploads.js";
 import { proprietaireDe } from "./equipes.js";
 import { paiementSchema, verifierPaiement } from "./coopV2.js";
 import { commissionsConsolidees, montant as montantCommission, type CanalSimu, type CommissionConsolidee } from "../commissions.js";
+import { findAllParse, isParseAuthConfigured, type ParseObject } from "../parse.js";
 
 export const espaceRouter = Router();
 espaceRouter.use(requireAuth);
@@ -341,6 +342,54 @@ espaceRouter.get(
     }
 
     // Organisation : coopératives rattachées, leurs véhicules et leur personnel roulant
+    if (e.type === "ORGANISATION" && (type === "COOPERATIVE" || type === "VEHICULE" || type === "CHAUFFEUR" || type === "PERSONNE") && isParseAuthConfigured()) {
+      const rows = await findAllParse<ParseObject & Record<string, any>>("CppCooperative");
+      const rattachees = rows.filter((c) => Array.isArray(c.organisationIds) && c.organisationIds.map(String).includes(e.id));
+      const coopIds = new Set(rattachees.map((c) => c.objectId));
+      const coopById = new Map(rattachees.map((c) => [c.objectId, { id: c.objectId, name: String(c.name ?? "") }]));
+      if (type === "VEHICULE") {
+        const vehicules = await findAllParse<ParseObject & Record<string, any>>("CppTransportVehicule");
+        const lignes = vehicules
+          .filter((v) => {
+            const relation = v.cooperativeId ?? v.cooperative;
+            return coopIds.has(typeof relation === "object" ? String(relation?.objectId ?? "") : String(relation ?? ""));
+          })
+          .filter((v) => !q || [v.numero, v.marque, v.modele].some((x) => String(x ?? "").toLocaleLowerCase().includes(q.toLocaleLowerCase())))
+          .filter((v) => statut !== "NOUVEAUX" || new Date(String(v.createdAt ?? 0)) >= mois)
+          .sort((a, b) => String(a.numero ?? "").localeCompare(String(b.numero ?? "")));
+        const total = lignes.length;
+        return res.json({ total, page: p, taille, compteurs: { COOPERATIVE: rattachees.length, VEHICULE: total, CHAUFFEUR: 0 }, lignes: lignes.slice(skip, skip + taille).map((v) => {
+          const relation = v.cooperativeId ?? v.cooperative;
+          const cooperativeId = typeof relation === "object" ? String(relation?.objectId ?? "") : String(relation ?? "");
+          return { id: v.objectId, type: "VEHICULE", libelle: `${String(v.numero ?? "Véhicule")}${v.marque ? ` · ${v.marque}` : ""}`, cooperative: coopById.get(cooperativeId) ?? null, offre: "Véhicule d'une coopérative rattachée", depuis: v.createdAt, jusquA: null, actif: v.statut !== "HORS_SERVICE", nouveau: new Date(String(v.createdAt ?? 0)) >= mois };
+        }) });
+      }
+      if (type === "CHAUFFEUR" || type === "PERSONNE") {
+        const chauffeurs = await findAllParse<ParseObject & Record<string, any>>("CppChauffeur");
+        const lignes = chauffeurs
+          .filter((c) => {
+            const relation = c.cooperativeId ?? c.cooperative;
+            return coopIds.has(typeof relation === "object" ? String(relation?.objectId ?? "") : String(relation ?? ""));
+          })
+          .filter((c) => statut === "TOUS" || (statut === "INACTIFS" ? c.statut !== "ACTIF" : c.statut === "ACTIF"))
+          .filter((c) => statut !== "NOUVEAUX" || new Date(String(c.createdAt ?? 0)) >= mois)
+          .filter((c) => !q || [c.nom, c.prenom, c.numeroPermis].some((x) => String(x ?? "").toLocaleLowerCase().includes(q.toLocaleLowerCase())))
+          .sort((a, b) => String(a.nom ?? "").localeCompare(String(b.nom ?? "")));
+        const total = lignes.length;
+        return res.json({ total, page: p, taille, compteurs: { COOPERATIVE: rattachees.length, VEHICULE: 0, CHAUFFEUR: total }, lignes: lignes.slice(skip, skip + taille).map((c) => {
+          const relation = c.cooperativeId ?? c.cooperative;
+          const cooperativeId = typeof relation === "object" ? String(relation?.objectId ?? "") : String(relation ?? "");
+          return { id: c.objectId, type: "CHAUFFEUR", libelle: `${String(c.prenom ?? "")} ${String(c.nom ?? "")}`.trim(), cooperative: coopById.get(cooperativeId) ?? null, offre: c.fonction === "RECEVEUR" ? "Receveur" : "Chauffeur", depuis: c.createdAt, jusquA: null, actif: c.statut === "ACTIF", nouveau: new Date(String(c.createdAt ?? 0)) >= mois };
+        }) });
+      }
+      const filtrees = rattachees
+        .filter((c) => !q || String(c.name ?? "").toLocaleLowerCase().includes(q.toLocaleLowerCase()))
+        .filter((c) => statut !== "NOUVEAUX" || new Date(String(c.createdAt ?? 0)) >= mois)
+        .sort((a, b) => String(a.name ?? "").localeCompare(String(b.name ?? "")));
+      const total = filtrees.length;
+      const lignes = filtrees.slice(skip, skip + taille).map((c) => ({ id: c.objectId, type: "COOPERATIVE", libelle: String(c.name ?? ""), cooperative: null, offre: "Coopérative rattachée", depuis: c.createdAt, jusquA: null, actif: c.status !== "INACTIF", nouveau: new Date(String(c.createdAt ?? 0)) >= mois }));
+      return res.json({ total, page: p, taille, compteurs: { COOPERATIVE: rattachees.length, VEHICULE: 0, CHAUFFEUR: 0 }, lignes });
+    }
     const rattachements = await prisma.rattachement.findMany({ where: { organisationId: e.id }, include: { cooperative: { select: { id: true, name: true, sigle: true, phone: true } } } });
     const coopIds = rattachements.map((r) => r.cooperativeId);
     const depuis = new Map(rattachements.map((r) => [r.cooperativeId, r.depuis]));

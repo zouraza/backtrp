@@ -544,7 +544,7 @@ servicesRouter.post("/partenaires/:id/operations", requireRole("ADMIN"), ah(asyn
     await checkTypeDocument(o.typeDocumentId, o.cible);
     await checkDistribution(partenaireId, o);
     await checkPointsVente(partenaireId, pointVenteIds ?? [], o.tousPointsVente);
-    res.status(201).json(await prisma.operationService.create({ data: { ...o, optionVoyage: o.optionVoyage ?? null, partenaireId, prix: o.gratuit ? 0 : o.prix, pointsVente: { connect: (pointVenteIds ?? []).map((id) => ({ id })) } } }));
+    res.status(201).json(await prisma.operationService.create({ data: { ...o, optionVoyage: o.optionVoyage ?? Prisma.DbNull, partenaireId, prix: o.gratuit ? 0 : o.prix, pointsVente: { connect: (pointVenteIds ?? []).map((id) => ({ id })) } } }));
 }));
 servicesRouter.put("/operations/:id", requireRole("ADMIN"), ah(async (req, res) => {
     const op = await prisma.operationService.findUnique({ where: { id: String(req.params.id) } });
@@ -557,7 +557,7 @@ servicesRouter.put("/operations/:id", requireRole("ADMIN"), ah(async (req, res) 
         await checkPointsVente(op.partenaireId, pointVenteIds, o.tousPointsVente);
     else if (!o.tousPointsVente && !(await prisma.pointVente.count({ where: { operations: { some: { id: op.id } } } })))
         throw new HttpError(400, "Choisissez au moins un point de vente, ou rendez l'opération disponible dans tous les points de vente.");
-    res.json(await prisma.operationService.update({ where: { id: op.id }, data: { ...o, optionVoyage: o.optionVoyage ?? null, prix: o.gratuit ? 0 : o.prix, ...(pointVenteIds ? { pointsVente: { set: pointVenteIds.map((id) => ({ id })) } } : {}) } }));
+    res.json(await prisma.operationService.update({ where: { id: op.id }, data: { ...o, optionVoyage: o.optionVoyage ?? Prisma.DbNull, prix: o.gratuit ? 0 : o.prix, ...(pointVenteIds ? { pointsVente: { set: pointVenteIds.map((id) => ({ id })) } } : {}) } }));
 }));
 /* ---------------- Offres du partenaire (admin ou partenaire) ---------------- */
 async function checkOperationsOffre(partenaireId, ids) {

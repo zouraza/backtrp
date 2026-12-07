@@ -5,6 +5,7 @@
  *  - création : sièges verrouillés par contrainte d'unicité (départ, siège), paiement selon les modes activés.
  */
 import { randomBytes } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "./db.js";
 import { HttpError } from "./auth.js";
@@ -317,7 +318,7 @@ export async function creerReservation(input, ctx) {
             });
         }
         catch (e) {
-            if (e && typeof e === "object" && e.code === "P2002") {
+            if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
                 const target = String(e.meta?.target ?? "");
                 if (target.includes("numero"))
                     continue; // numéro déjà pris : on retire

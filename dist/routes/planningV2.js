@@ -8,13 +8,19 @@ import { prisma } from "../db.js";
 import { coopForWrite, coopScope, HttpError, requireAuth, requireRole } from "../auth.js";
 import { ah, dayKey, parseDay } from "../util.js";
 import { jourOf } from "./planning.js";
-import { createParse, findAllParse, isParseAuthConfigured, updateParse } from "../parse.js";
+import { createParse, deleteParse, findAllParse, isParseAuthConfigured, updateParse } from "../parse.js";
 export const planningV2Router = Router();
 planningV2Router.use(requireAuth);
+planningV2Router.use((_req, res, next) => {
+    if (!isParseAuthConfigured())
+        return res.status(503).json({ error: "Parse Server n'est pas configuré pour le planning." });
+    next();
+});
 const JOURS = ["LUN", "MAR", "MER", "JEU", "VEN", "SAM", "DIM"];
 const HEURE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const PARSE_VEHICLE_MODEL = "CppModeleVehicule";
 const PARSE_TRANSPORT_TYPE = "CppTypeTransport";
+const PARSE_PLANNING_MODEL = "CppModelePlanning";
 /* ------------------------------------------------------------------ */
 /* Modèles de véhicule + schéma des sièges + nombre dans la flotte      */
 /* ------------------------------------------------------------------ */
@@ -239,6 +245,70 @@ const modelSchema = z
     if (new Set(ids).size !== ids.length)
         ctx.addIssue({ code: "custom", message: "Une destination ne peut figurer qu'une fois dans le modèle.", path: ["routes"] });
 });
+function parseId(value) {
+    return value && typeof value === "object" ? String(value.objectId ?? "") : String(value ?? "");
+}
+async function parsePlanningDto(model) {
+    const routes = Array.isArray(model.routes) ? model.routes : [];
+    const [lines, vehicleModels, cities] = await Promise.all([
+        findAllParse("CppLigneTaxibrousse"),
+        findAllParse(PARSE_VEHICLE_MODEL),
+        findAllParse("CppVille"),
+    ]);
+    const lineById = new Map(lines.flatMap((line) => [[line.objectId, line], [String(line.prismaId ?? ""), line]]));
+    const modelById = new Map(vehicleModels.map((vehicleModel) => [vehicleModel.objectId, vehicleModel]));
+    const cityById = new Map(cities.flatMap((city) => [[city.objectId, city], [String(city.prismaId ?? ""), city]]));
+    return {
+        id: model.objectId,
+        nom: String(model.nom ?? model.name ?? ""),
+        description: model.description ?? null,
+        actif: model.actif !== false,
+        updatedAt: model.updatedAt ?? model.createdAt,
+        departsParSemaine: routes.reduce((sum, route) => sum + Object.values(route.grille ?? {}).reduce((n, hours) => n + (Array.isArray(hours) ? hours.length : 0), 0), 0),
+        placesParSemaine: routes.reduce((sum, route) => sum + Object.values(route.grille ?? {}).reduce((n, hours) => n + (Array.isArray(hours) ? hours.length : 0), 0) * Number(modelById.get(parseId(route.vehicleModelId))?.capacite ?? 0), 0),
+        routes: routes.map((route, index) => {
+            const line = lineById.get(parseId(route.ligneId));
+            const vehicleModel = modelById.get(parseId(route.vehicleModelId));
+            const originId = parseId(line?.villeDepart ?? line?.origine ?? line?.villeDepartId ?? line?.origineId);
+            const destinationId = parseId(line?.villeArrivee ?? line?.destination ?? line?.villeArriveeId ?? line?.destinationId);
+            const origin = cityById.get(originId);
+            const destination = cityById.get(destinationId);
+            return {
+                id: String(route.id ?? `${model.objectId}-route-${index}`),
+                ligne: {
+                    id: parseId(route.ligneId),
+                    distanceKm: Number(line?.distanceKm ?? 0),
+                    color: line?.couleur ?? line?.color ?? null,
+                    origine: { id: originId, name: String(line?.villeDepartNom ?? origin?.name ?? origin?.nom ?? ""), code: String(origin?.code ?? "") },
+                    destination: { id: destinationId, name: String(line?.villeArriveeNom ?? destination?.name ?? destination?.nom ?? ""), code: String(destination?.code ?? "") },
+                },
+                vehicleModel: vehicleModel ? {
+                    id: vehicleModel.objectId,
+                    name: String(vehicleModel.name ?? vehicleModel.nom ?? ""),
+                    capacite: Number(vehicleModel.capacite ?? 0),
+                    rangees: Number(vehicleModel.rangees ?? 0),
+                    placesParRangee: Array.isArray(vehicleModel.placesParRangee) ? vehicleModel.placesParRangee : [],
+                    avant: vehicleModel.avant ?? null,
+                    placesPremium: Array.isArray(vehicleModel.placesPremium) ? vehicleModel.placesPremium : [],
+                } : { id: parseId(route.vehicleModelId), name: "", capacite: 0, rangees: 0, placesParRangee: [], avant: null, placesPremium: [] },
+                grille: Object.fromEntries(JOURS.map((jour) => [jour, Array.isArray(route.grille?.[jour]) ? route.grille[jour] : []])),
+            };
+        }),
+    };
+}
+async function assertParsePlanningRefs(req, input) {
+    const cooperativeId = req.user?.cooperativeId ?? "";
+    const [lines, models] = await Promise.all([
+        findAllParse("CppLigneTaxibrousse"),
+        findAllParse(PARSE_VEHICLE_MODEL),
+    ]);
+    const lineIds = new Set(lines.filter((line) => !cooperativeId || parseId(line.cooperativeId ?? line.cooperative) === cooperativeId).map((line) => line.objectId));
+    if (input.routes.some((route) => !lineIds.has(route.ligneId)))
+        throw new HttpError(400, "Une des destinations n'appartient pas à la coopérative.");
+    const modelIds = new Set(models.map((model) => model.objectId));
+    if (input.routes.some((route) => !modelIds.has(route.vehicleModelId)))
+        throw new HttpError(400, "Modèle de véhicule introuvable.");
+}
 async function assertRefs(cooperativeId, input) {
     const ligneIds = input.routes.map((r) => r.ligneId);
     const n = await prisma.ligne.count({ where: { id: { in: ligneIds }, cooperativeId } });
@@ -259,10 +329,21 @@ function routesCreate(input) {
     };
 }
 planningV2Router.get("/planning-models", ah(async (req, res) => {
+    if (isParseAuthConfigured()) {
+        const rows = await findAllParse(PARSE_PLANNING_MODEL);
+        const visible = req.user?.role === "ADMIN" ? rows : rows.filter((row) => parseId(row.cooperativeId ?? row.cooperative) === req.user?.cooperativeId);
+        return res.json(await Promise.all(visible.sort((a, b) => String(a.nom ?? "").localeCompare(String(b.nom ?? ""))).map(parsePlanningDto)));
+    }
     const rows = await prisma.planningModel.findMany({ where: coopScope(req), include: modelInclude, orderBy: [{ actif: "desc" }, { nom: "asc" }] });
     res.json(rows.map(toDto));
 }));
 planningV2Router.get("/planning-models/:id", ah(async (req, res) => {
+    if (isParseAuthConfigured()) {
+        const row = (await findAllParse(PARSE_PLANNING_MODEL, { objectId: String(req.params.id) }))[0];
+        if (!row || (req.user?.role !== "ADMIN" && parseId(row.cooperativeId ?? row.cooperative) !== req.user?.cooperativeId))
+            throw new HttpError(404, "Modèle de planning introuvable.");
+        return res.json(await parsePlanningDto(row));
+    }
     const m = await prisma.planningModel.findFirst({ where: { id: String(req.params.id), ...coopScope(req) }, include: modelInclude });
     if (!m)
         throw new HttpError(404, "Modèle de planning introuvable.");
@@ -270,6 +351,14 @@ planningV2Router.get("/planning-models/:id", ah(async (req, res) => {
 }));
 planningV2Router.post("/planning-models", requireRole("ADMIN", "COOPERATIVE"), ah(async (req, res) => {
     const input = modelSchema.parse(req.body);
+    if (isParseAuthConfigured()) {
+        await assertParsePlanningRefs(req, input);
+        const cooperativeId = req.user?.cooperativeId ?? input.cooperativeId;
+        if (!cooperativeId)
+            throw new HttpError(400, "Coopérative introuvable.");
+        const created = await createParse(PARSE_PLANNING_MODEL, { cooperativeId, nom: input.nom, description: input.description ?? null, actif: input.actif, routes: input.routes.map((route, index) => ({ id: `${Date.now()}-${index}`, ligneId: route.ligneId, vehicleModelId: route.vehicleModelId, grille: route.grille })) });
+        return res.status(201).json(await parsePlanningDto(created));
+    }
     const cooperativeId = coopForWrite(req, input.cooperativeId);
     await assertRefs(cooperativeId, input);
     const m = await prisma.planningModel.create({
@@ -279,6 +368,15 @@ planningV2Router.post("/planning-models", requireRole("ADMIN", "COOPERATIVE"), a
     res.status(201).json(toDto(m));
 }));
 planningV2Router.put("/planning-models/:id", requireRole("ADMIN", "COOPERATIVE"), ah(async (req, res) => {
+    if (isParseAuthConfigured()) {
+        const existing = (await findAllParse(PARSE_PLANNING_MODEL, { objectId: String(req.params.id) }))[0];
+        if (!existing || (req.user?.role !== "ADMIN" && parseId(existing.cooperativeId ?? existing.cooperative) !== req.user?.cooperativeId))
+            throw new HttpError(404, "Modèle de planning introuvable.");
+        const input = modelSchema.parse(req.body);
+        await assertParsePlanningRefs(req, input);
+        const updated = await updateParse(PARSE_PLANNING_MODEL, existing.objectId, { nom: input.nom, description: input.description ?? null, actif: input.actif, routes: input.routes.map((route, index) => ({ id: `${Date.now()}-${index}`, ligneId: route.ligneId, vehicleModelId: route.vehicleModelId, grille: route.grille })) });
+        return res.json(await parsePlanningDto(updated));
+    }
     const existing = await prisma.planningModel.findFirst({ where: { id: String(req.params.id), ...coopScope(req) } });
     if (!existing)
         throw new HttpError(404, "Modèle de planning introuvable.");
@@ -295,6 +393,13 @@ planningV2Router.put("/planning-models/:id", requireRole("ADMIN", "COOPERATIVE")
     res.json(toDto(m));
 }));
 planningV2Router.delete("/planning-models/:id", requireRole("ADMIN", "COOPERATIVE"), ah(async (req, res) => {
+    if (isParseAuthConfigured()) {
+        const existing = (await findAllParse(PARSE_PLANNING_MODEL, { objectId: String(req.params.id) }))[0];
+        if (!existing || (req.user?.role !== "ADMIN" && parseId(existing.cooperativeId ?? existing.cooperative) !== req.user?.cooperativeId))
+            throw new HttpError(404, "Modèle de planning introuvable.");
+        await deleteParse(PARSE_PLANNING_MODEL, existing.objectId);
+        return res.json({ ok: true });
+    }
     const existing = await prisma.planningModel.findFirst({ where: { id: String(req.params.id), ...coopScope(req) } });
     if (!existing)
         throw new HttpError(404, "Modèle de planning introuvable.");
@@ -310,6 +415,69 @@ const applySchema = z.object({
 });
 planningV2Router.post("/planning-models/:id/apply", requireRole("ADMIN", "COOPERATIVE"), ah(async (req, res) => {
     const { month, confirm } = applySchema.parse(req.body);
+    if (isParseAuthConfigured()) {
+        const model = (await findAllParse(PARSE_PLANNING_MODEL, { objectId: String(req.params.id) }))[0];
+        if (!model || (req.user?.role !== "ADMIN" && parseId(model.cooperativeId ?? model.cooperative) !== req.user?.cooperativeId))
+            throw new HttpError(404, "Modèle de planning introuvable.");
+        if (model.actif === false)
+            throw new HttpError(409, "Ce modèle est inactif : activez-le avant de l'appliquer.");
+        const dto = await parsePlanningDto(model);
+        const start = parseDay(`${month}-01`);
+        const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0));
+        const existingRows = await findAllParse("CppPlanningDeparture");
+        const dateValue = (value) => value && typeof value === "object" ? String(value.iso ?? "") : String(value ?? "");
+        const ligneIds = dto.routes.map((route) => route.ligne.id);
+        const existing = existingRows.filter((row) => parseId(row.cooperativeId ?? row.cooperative) === parseId(model.cooperativeId ?? model.cooperative) && ligneIds.includes(String(row.ligneId ?? "")) && dateValue(row.date) >= start.toISOString() && dateValue(row.date) <= end.toISOString());
+        const taken = new Set(existing.filter((row) => row.statut !== "ANNULE").map((row) => `${row.ligneId}|${dateValue(row.date).slice(0, 10)}|${row.heure}`));
+        const maxSlot = new Map();
+        for (const row of existing) {
+            const key = `${row.ligneId}|${dateValue(row.date).slice(0, 10)}`;
+            maxSlot.set(key, Math.max(maxSlot.get(key) ?? 0, Number(row.slot ?? 0)));
+        }
+        const fleetRows = await findAllParse("CppTransportVehicule");
+        const fleet = new Map();
+        for (const vehicle of fleetRows) {
+            const modelId = parseId(vehicle.modele ?? vehicle.modeleId);
+            const status = String(vehicle.status ?? vehicle.statut ?? "").toUpperCase();
+            if (modelId && ["DISPONIBLE", "EN_SERVICE", "ACTIF"].includes(status))
+                fleet.set(modelId, (fleet.get(modelId) ?? 0) + 1);
+        }
+        const toCreate = [];
+        const parDestination = dto.routes.map((route) => ({ ligne: `${route.ligne.origine.name} → ${route.ligne.destination.name}`, vehicleModel: route.vehicleModel.name, aCreer: 0, dejaPlanifies: 0, places: 0 }));
+        const alertes = [];
+        for (let i = 0; i < end.getUTCDate(); i++) {
+            const date = new Date(start.getTime() + i * 86400000);
+            const keyDate = dayKey(date);
+            const jour = jourOf(date);
+            const besoin = new Map();
+            dto.routes.forEach((route, index) => {
+                for (const heure of route.grille[jour]) {
+                    besoin.set(route.vehicleModel.id, (besoin.get(route.vehicleModel.id) ?? 0) + 1);
+                    if (taken.has(`${route.ligne.id}|${keyDate}|${heure}`)) {
+                        parDestination[index].dejaPlanifies++;
+                        continue;
+                    }
+                    const slotKey = `${route.ligne.id}|${keyDate}`;
+                    const slot = (maxSlot.get(slotKey) ?? 0) + 1;
+                    maxSlot.set(slotKey, slot);
+                    parDestination[index].aCreer++;
+                    parDestination[index].places += route.vehicleModel.capacite;
+                    toCreate.push({ cooperativeId: parseId(model.cooperativeId ?? model.cooperative), ligneId: route.ligne.id, date, heure, slot, planningModelId: model.objectId, statut: "PREVU" });
+                }
+            });
+            for (const [modelId, count] of besoin) {
+                const enEtat = fleet.get(modelId) ?? 0;
+                if (count > enEtat)
+                    alertes.push({ date: keyDate, vehicleModel: dto.routes.find((route) => route.vehicleModel.id === modelId)?.vehicleModel.name ?? "", besoin: count, enEtat });
+            }
+        }
+        const summary = { modele: dto.nom, month, aCreer: toCreate.length, dejaPlanifies: parDestination.reduce((sum, item) => sum + item.dejaPlanifies, 0), placesOffertes: parDestination.reduce((sum, item) => sum + item.places, 0), parDestination, alertes };
+        if (!confirm)
+            return res.json({ ...summary, confirme: false });
+        for (const departure of toCreate)
+            await createParse("CppPlanningDeparture", departure);
+        return res.status(201).json({ ...summary, crees: toCreate.length, confirme: true });
+    }
     const model = await prisma.planningModel.findFirst({ where: { id: String(req.params.id), ...coopScope(req) }, include: modelInclude });
     if (!model)
         throw new HttpError(404, "Modèle de planning introuvable.");

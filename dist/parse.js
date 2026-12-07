@@ -37,6 +37,9 @@ export async function loginWithParse(username, password) {
     }
     const body = (await response.json().catch(() => ({})));
     if (!response.ok) {
+        if (typeof body.error === "string" && /disabled by admin/i.test(body.error)) {
+            throw new HttpError(403, "Ce compte est désactivé dans Parse. Un administrateur doit le réactiver.");
+        }
         if (response.status === 400 || response.status === 401) {
             throw new HttpError(401, "Identifiant ou mot de passe incorrect.");
         }
@@ -143,13 +146,7 @@ export async function findAllParse(className, where = {}) {
     const results = [];
     for (let skip = 0;; skip += limit) {
         const params = new URLSearchParams({ where: JSON.stringify(where), limit: String(limit), skip: String(skip) });
-        let response;
-        try {
-            response = await fetch(`${config.baseUrl}/classes/${encodeURIComponent(className)}?${params}`, { headers: parseHeaders(config, true) });
-        }
-        catch {
-            throw new HttpError(503, "Le service Parse est temporairement indisponible.");
-        }
+        const response = await fetch(`${config.baseUrl}/classes/${encodeURIComponent(className)}?${params}`, { headers: parseHeaders(config, true) });
         const body = (await response.json().catch(() => ({})));
         if (!response.ok)
             throw new HttpError(502, `Lecture Parse ${className} impossible : ${body.error ?? response.statusText}`);
