@@ -55,7 +55,7 @@ espaceParseDashboardRouter.get("/espace/tableau-de-bord", ah(async (req, res) =>
       if (["PAYE", "REVERSE"].includes(String(d.paiementStatut))) s.encaisse += amount;
     }
     return res.json({ type: "PARTENAIRE", kpi: {
-      operations: ops.filter((x) => x.actif !== false).length, offres: 0, parType,
+       operations: ops.filter((x) => x.actif !== false).length, offres: 0, parType: byType,
       membresActifs: active.length, nouveauxMembres: active.filter((x) => new Date(String(x.depuis ?? x.createdAt)) >= month).length,
       parCible: byTarget, cooperatives: ads.filter((x) => x.statut === "ACTIVE").length,
       nouvellesCooperatives: ads.filter((x) => x.statut === "ACTIVE" && new Date(String(x.valideeLe ?? x.signeLe ?? x.createdAt)) >= month).length,
