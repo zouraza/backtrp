@@ -29,6 +29,7 @@ import { materielRouter } from "./routes/materiel.js";
 import { departsRouter, partageRouter } from "./routes/departs.js";
 import { espaceRouter } from "./routes/espace.js";
 import { espaceParseDashboardRouter } from "./routes/espaceParseDashboard.js";
+import { espaceParseProfilRouter } from "./routes/espaceParseProfil.js";
 import { documentsV2Router } from "./routes/documentsV2.js";
 import { distributionRouter } from "./routes/distribution.js";
 import { tableauDeBordRouter } from "./routes/tableauDeBord.js";
@@ -84,6 +85,7 @@ export function createApp() {
   app.use("/api", distributionRouter); // accords de distribution, relevés de commissions, bordereau des assurés
   app.use("/api", documentsV2Router); // /api/documents-v2/*
   app.use("/api", espaceParseDashboardRouter); // tableau de bord Parse, avant les anciennes routes Prisma
+  app.use("/api", espaceParseProfilRouter); // profil Parse, avant l'ancienne route Prisma
   app.use("/api", espaceRouter); // /api/espace/* : espaces partenaire et organisation
   app.use("/api", departsRouter); // /api/departs/*, /api/manifestes, /api/versements, /api/quitus
   app.use("/api", apiGestionRouter); // /api/admin/api-clients*, /api/admin/api/* : gestion des API (super admin)
