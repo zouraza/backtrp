@@ -1,7 +1,8 @@
 import { Router } from "express";
+import { z } from "zod";
 import { requireAuth, requireRole } from "../auth.js";
 import { ah } from "../util.js";
-import { findAllParse, type ParseObject } from "../parse.js";
+import { findAllParse, updateParse, type ParseObject } from "../parse.js";
 
 type Row = ParseObject & Record<string, any>;
 
@@ -30,6 +31,19 @@ async function accounts(field: "partenaireId" | "organisationId", id: string) {
       derniereConnexion: u.derniereConnexion ?? null,
       mustChangePassword: u.mustChangePassword === true,
     }));
+}
+
+const profilFields = [
+  "description", "contact", "telephone", "email", "adresse", "siteWeb", "facebookUrl",
+  "nif", "stat", "responsableNom", "responsableTelephone", "paiementMode",
+  "paiementOperateur", "paiementNumero", "paiementTitulaire", "logo", "couleur",
+  "typesActivite", "nom", "code", "categorie", "sigle", "type",
+] as const;
+const profilUpdateSchema = z.object(Object.fromEntries(profilFields.map((field) => [field, z.unknown().optional()])));
+
+function editableProfile(body: unknown) {
+  const parsed = profilUpdateSchema.parse(body);
+  return Object.fromEntries(Object.entries(parsed).filter(([, value]) => value !== undefined));
 }
 
 espaceParseProfilRouter.get("/espace/profil", ah(async (req, res) => {
@@ -75,5 +89,26 @@ espaceParseProfilRouter.get("/espace/profil", ah(async (req, res) => {
     });
   }
 
+  return res.status(400).json({ error: "Cet utilisateur n'a pas d'espace partenaire ou organisation." });
+}));
+
+espaceParseProfilRouter.put("/espace/profil", ah(async (req, res) => {
+  const user = req.user!;
+  const partnerId = typeof req.query.partenaireId === "string"
+    ? req.query.partenaireId : user.partenaireId ? String(user.partenaireId) : "";
+  const organisationId = typeof req.query.organisationId === "string"
+    ? req.query.organisationId : user.organisationId ? String(user.organisationId) : "";
+  const data = editableProfile(req.body);
+
+  if (partnerId) {
+    const entity = await findEntity("Partenaire", partnerId);
+    if (!entity) return res.status(404).json({ error: "Partenaire introuvable dans Parse." });
+    return res.json(await updateParse("Partenaire", entity.objectId, data));
+  }
+  if (organisationId) {
+    const entity = await findEntity("Organisation", organisationId);
+    if (!entity) return res.status(404).json({ error: "Organisation introuvable dans Parse." });
+    return res.json(await updateParse("Organisation", entity.objectId, data));
+  }
   return res.status(400).json({ error: "Cet utilisateur n'a pas d'espace partenaire ou organisation." });
 }));

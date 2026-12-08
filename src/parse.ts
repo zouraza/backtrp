@@ -79,14 +79,14 @@ export async function loginWithParse(username: string, password: string) {
     throw new HttpError(502, body.error ?? "Le service d'authentification a retourné une erreur.");
   }
   const role = await resolveRole(config, body as ParseLoginResponse)
-    ?? (typeof body.partenaireId === "string" && body.partenaireId ? "PARTENAIRE" : null)
-    ?? (typeof body.cooperativeId === "string" && body.cooperativeId ? "COOPERATIVE" : null)
-    ?? (typeof body.organisationId === "string" && body.organisationId ? "ORGANISATION" : null);
+    ?? (pointerObjectId(body.partenaireId) ? "PARTENAIRE" : null)
+    ?? (pointerObjectId(body.cooperativeId) ? "COOPERATIVE" : null)
+    ?? (pointerObjectId(body.organisationId) ? "ORGANISATION" : null);
   if (typeof body.objectId !== "string" || typeof body.username !== "string" || !role) {
     throw new HttpError(403, "Le compte Parse ne possède pas un profil CPP-Transport valide.");
   }
 
-  const cooperativeId = await resolveCooperativeId(config, body.objectId, typeof body.cooperativeId === "string" ? body.cooperativeId : null);
+  const cooperativeId = await resolveCooperativeId(config, body.objectId, pointerObjectId(body.cooperativeId));
   return {
     id: body.objectId,
     username: body.username,
@@ -100,14 +100,23 @@ export async function loginWithParse(username: string, password: string) {
         : body.username,
     cooperativeId,
     cooperativeName: typeof body.cooperativeName === "string" ? body.cooperativeName : null,
-    organisationId: typeof body.organisationId === "string" ? body.organisationId : null,
+    organisationId: pointerObjectId(body.organisationId),
     organisationNom: typeof body.organisationNom === "string" ? body.organisationNom : null,
     organisationType: typeof body.organisationType === "string" ? body.organisationType : null,
-    partenaireId: typeof body.partenaireId === "string" ? body.partenaireId : null,
+    partenaireId: pointerObjectId(body.partenaireId),
     partenaireNom: typeof body.partenaireNom === "string" ? body.partenaireNom : null,
     mustChangePassword: body.mustChangePassword === true,
     sessionHeures: typeof body.sessionHeures === "number" ? body.sessionHeures : undefined,
   } satisfies ParseSessionUser;
+}
+
+function pointerObjectId(value: unknown): string | null {
+  if (typeof value === "string" && value) return value;
+  if (value && typeof value === "object") {
+    const id = (value as { objectId?: unknown }).objectId;
+    return typeof id === "string" && id ? id : null;
+  }
+  return null;
 }
 
 /** Résout la coopérative liée par la classe Parse CppUserCooperative. */

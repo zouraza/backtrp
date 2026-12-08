@@ -30,6 +30,9 @@ import { departsRouter, partageRouter } from "./routes/departs.js";
 import { espaceRouter } from "./routes/espace.js";
 import { espaceParseDashboardRouter } from "./routes/espaceParseDashboard.js";
 import { espaceParseProfilRouter } from "./routes/espaceParseProfil.js";
+import { espaceParseServicesRouter } from "./routes/espaceParseServices.js";
+import { servicesParsePointsVenteRouter } from "./routes/servicesParsePointsVente.js";
+import { espaceParseMembresRouter } from "./routes/espaceParseMembres.js";
 import { documentsV2Router } from "./routes/documentsV2.js";
 import { distributionRouter } from "./routes/distribution.js";
 import { tableauDeBordRouter } from "./routes/tableauDeBord.js";
@@ -86,6 +89,9 @@ export function createApp() {
   app.use("/api", documentsV2Router); // /api/documents-v2/*
   app.use("/api", espaceParseDashboardRouter); // tableau de bord Parse, avant les anciennes routes Prisma
   app.use("/api", espaceParseProfilRouter); // profil Parse, avant l'ancienne route Prisma
+  app.use("/api", espaceParseServicesRouter); // services Parse, avant l'ancienne route Prisma
+  app.use("/api/services", servicesParsePointsVenteRouter); // points de vente Parse
+  app.use("/api", espaceParseMembresRouter); // membres Parse
   app.use("/api", espaceRouter); // /api/espace/* : espaces partenaire et organisation
   app.use("/api", departsRouter); // /api/departs/*, /api/manifestes, /api/versements, /api/quitus
   app.use("/api", apiGestionRouter); // /api/admin/api-clients*, /api/admin/api/* : gestion des API (super admin)
