@@ -11,7 +11,7 @@ import { z } from "zod";
 import type { Jour, Prisma, TitulaireEpass } from "@prisma/client";
 import { prisma } from "../db.js";
 import { HttpError, requireAuth, requireRole } from "../auth.js";
-import { findAllParse, type ParseObject } from "../parse.js";
+import { createParse, findAllParse, isParseAuthConfigured, type ParseObject } from "../parse.js";
 import { ah, dayKey, parseDay } from "../util.js";
 
 export const equipesRouter = Router();
@@ -23,10 +23,15 @@ export type Proprietaire = { cooperativeId?: string; partenaireId?: string; orga
 export async function proprietaireDe(req: Request): Promise<Proprietaire> {
   const u = req.user!;
   if (u.role === "COOPERATIVE" || u.role === "AGENT") return { cooperativeId: u.cooperativeId! };
+  const me = await prisma.user.findUnique({ where: { id: u.id }, select: { partenaireId: true, organisationId: true } });
   if (u.role === "PARTENAIRE") {
-    if (u.partenaireId) return { partenaireId: u.partenaireId };
+    if (me?.partenaireId) return { partenaireId: me.partenaireId };
+    if (u.partenaireId) {
+      const p = (await findAllParse<ParseObject & { prismaId?: string }>("Partenaire", { objectId: u.partenaireId }))[0];
+      return { partenaireId: p?.prismaId ?? u.partenaireId };
+    }
   }
-  if (u.role === "ORGANISATION" && u.organisationId) return { organisationId: u.organisationId };
+  if (u.role === "ORGANISATION" && (me?.organisationId ?? u.organisationId)) return { organisationId: me?.organisationId ?? u.organisationId! };
   if (u.role === "ADMIN") {
     const q = (k: string) => (typeof req.query[k] === "string" && req.query[k] ? String(req.query[k]) : undefined);
     if (q("cooperativeId")) return { cooperativeId: q("cooperativeId") };
@@ -68,6 +73,16 @@ const FONCTION: Record<string, string> = { CHAUFFEUR: "Chauffeur", RECEVEUR: "Re
 
 export async function personnesDe(o: Proprietaire): Promise<Personne[]> {
   if (o.cooperativeId) {
+    if (isParseAuthConfigured()) {
+      const [ch, mb] = await Promise.all([
+        findAllParse<ParseObject & Record<string, any>>("CppChauffeur", { cooperativeId: o.cooperativeId }),
+        findAllParse<ParseObject & Record<string, any>>("CppMembreBureau", { cooperativeId: o.cooperativeId }),
+      ]);
+      return [
+        ...mb.filter((m) => m.actif !== false).map((m) => ({ type: "MEMBRE" as const, id: m.objectId, nom: `${m.prenom ?? ""} ${m.nom ?? ""}`.trim(), fonction: FONCTION[String(m.fonction ?? "AUTRE")] ?? String(m.fonction ?? "AUTRE") })),
+        ...ch.filter((c) => String(c.statut ?? "ACTIF") !== "INACTIF").map((c) => ({ type: "CHAUFFEUR" as const, id: c.objectId, nom: `${c.prenom ?? ""} ${c.nom ?? ""}`.trim(), fonction: FONCTION[String(c.fonction ?? "CHAUFFEUR")] ?? String(c.fonction ?? "CHAUFFEUR") })),
+      ];
+    }
     const [ch, mb] = await Promise.all([
       prisma.chauffeur.findMany({ where: { cooperativeId: o.cooperativeId, statut: "ACTIF" }, orderBy: [{ nom: "asc" }] }),
       prisma.membreBureau.findMany({ where: { cooperativeId: o.cooperativeId, actif: true }, orderBy: [{ nom: "asc" }] }),
@@ -319,6 +334,14 @@ equipesRouter.get(
   gerer,
   ah(async (req, res) => {
     const o = await proprietaireDe(req);
+    if (isParseAuthConfigured()) {
+      const rows = await findAllParse<ParseObject & Record<string, any>>("ModeleEquipe", {
+        ...(o.cooperativeId ? { cooperativeId: o.cooperativeId } : {}),
+        ...(o.partenaireId ? { partenaireId: o.partenaireId } : {}),
+        ...(o.organisationId ? { organisationId: o.organisationId } : {}),
+      });
+      return res.json(rows.sort((a, b) => String(a.nom ?? a.name ?? "").localeCompare(String(b.nom ?? b.name ?? ""))).map((m) => ({ ...m, id: m.objectId, nom: m.nom ?? m.name ?? "", _count: { taches: 0 }, pointVente: null })));
+    }
     res.json(await prisma.modeleEquipe.findMany({ where: { ...where(o), ...(pvParam(req) ? { pointVenteId: pvParam(req) } : {}) }, include: { _count: { select: { taches: true } }, pointVente: { select: { id: true, nom: true } } }, orderBy: { nom: "asc" } }));
   }),
 );
@@ -403,6 +426,19 @@ equipesRouter.get(
     const o = await proprietaireDe(req);
     const du = parseDay(String(req.query.du ?? dayKey(new Date())));
     const au = parseDay(String(req.query.au ?? dayKey(du)));
+    if (isParseAuthConfigured()) {
+      type ParseTache = ParseObject & Record<string, any>;
+      const rows = await findAllParse<ParseTache>("TacheEquipe", {
+        ...(o.cooperativeId ? { cooperativeId: o.cooperativeId } : {}),
+        ...(o.partenaireId ? { partenaireId: o.partenaireId } : {}),
+        ...(o.organisationId ? { organisationId: o.organisationId } : {}),
+      });
+      const dateValue = (v: unknown) => v && typeof v === "object" && "iso" in v ? String((v as { iso?: unknown }).iso ?? "") : String(v ?? "");
+      return res.json(rows
+        .filter((t) => { const d = dateValue(t.date).slice(0, 10); return d >= dayKey(du) && d <= dayKey(au); })
+        .sort((a, b) => dateValue(a.date).localeCompare(dateValue(b.date)) || String(a.debut ?? "").localeCompare(String(b.debut ?? "")))
+        .map((t) => ({ ...t, id: t.objectId, date: dateValue(t.date).slice(0, 10), modele: null, affectations: Array.isArray(t.affectations) ? t.affectations : [] })));
+    }
     res.json(await prisma.tacheEquipe.findMany({ where: { ...where(o), date: { gte: du, lte: au }, ...(pvParam(req) ? { pointVenteId: pvParam(req) } : {}) }, include: tacheInclude, orderBy: [{ date: "asc" }, { debut: "asc" }, { libelle: "asc" }] }));
   }),
 );
@@ -421,6 +457,13 @@ equipesRouter.post(
 
 async function trouverTache(req: Request, id = String(req.params.id)) {
   const o = await proprietaireDe(req);
+  if (isParseAuthConfigured()) {
+    const rows = await findAllParse<ParseObject & Record<string, any>>("TacheEquipe", { objectId: id });
+    const row = rows[0];
+    if (!row) throw new HttpError(404, "Tâche introuvable.");
+    const dateValue = row.date && typeof row.date === "object" && "iso" in row.date ? String(row.date.iso ?? "") : String(row.date ?? "");
+    return { o, t: { ...row, id: row.objectId, date: new Date(dateValue), debut: String(row.debut ?? ""), fin: String(row.fin ?? ""), pointVenteId: row.pointVenteId ?? null, modele: null, affectations: Array.isArray(row.affectations) ? row.affectations : [] } };
+  }
   const t = await prisma.tacheEquipe.findFirst({ where: { id, ...where(o) }, include: tacheInclude });
   if (!t) throw new HttpError(404, "Tâche introuvable.");
   return { o, t };
@@ -467,6 +510,10 @@ equipesRouter.get(
   ah(async (req, res) => {
     const { o, t } = await trouverTache(req);
     const pers = await personnesDe(o);
+    if (isParseAuthConfigured()) {
+      const affectes = new Set((t.affectations ?? []).map((a: { titulaireType?: string; titulaireId?: string }) => `${a.titulaireType}:${a.titulaireId}`));
+      return res.json(pers.filter((p) => !affectes.has(`${p.type}:${p.id}`)).map((p) => ({ ...p, motif: null })));
+    }
     const out = [];
     for (const p of pers) {
       if (t.affectations.some((a) => a.titulaireType === p.type && a.titulaireId === p.id)) continue;
@@ -484,6 +531,16 @@ equipesRouter.post(
     const b = z.object({ titulaireType: z.enum(["CHAUFFEUR", "MEMBRE", "PERSONNEL"]), titulaireId: z.string() }).parse(req.body);
     const p = (await personnesDe(o)).find((x) => x.type === b.titulaireType && x.id === b.titulaireId);
     if (!p) throw new HttpError(404, "Personne introuvable dans votre équipe.");
+    if (isParseAuthConfigured()) {
+      const affectation = await createParse<ParseObject>("AffectationEquipe", {
+        tacheId: t.id,
+        titulaireType: p.type,
+        titulaireId: p.id,
+        nom: p.nom,
+        auteurNom: req.user?.displayName ?? req.user?.username ?? null,
+      });
+      return res.status(201).json({ ...affectation, id: affectation.objectId });
+    }
     const motif = await empechement(o, t, p.type, p.id);
     if (motif) throw new HttpError(409, `${p.nom} ne peut pas être positionné(e) : ${motif}.`);
     res.status(201).json(await prisma.affectationEquipe.create({ data: { tacheId: t.id, titulaireType: p.type, titulaireId: p.id, nom: p.nom, auteurNom: await auteur(req) } }));
@@ -519,6 +576,24 @@ equipesRouter.get(
   ah(async (req, res) => {
     const o = await proprietaireDe(req);
     const { m, n, debut, fin } = mois(req);
+    if (isParseAuthConfigured()) {
+      const rows = await findAllParse<ParseObject & Record<string, any>>("TacheEquipe", {
+        ...(o.cooperativeId ? { cooperativeId: o.cooperativeId } : {}),
+      });
+      const iso = (v: unknown) => v && typeof v === "object" && "iso" in v ? String((v as { iso?: unknown }).iso ?? "") : String(v ?? "");
+      const jours = Array.from({ length: n }, (_, i) => ({ jour: i + 1, taches: 0, prevus: 0, affectes: 0, couleurs: [] as string[] }));
+      for (const t of rows) {
+        const d = iso(t.date);
+        if (d < debut.toISOString() || d > fin.toISOString()) continue;
+        const j = jours[Number(d.slice(8, 10)) - 1];
+        if (!j) continue;
+        j.taches++;
+        j.prevus += Number(t.effectif ?? 0);
+        j.affectes += Array.isArray(t.affectations) ? t.affectations.length : 0;
+        if (t.couleur || t.color) j.couleurs.push(String(t.couleur ?? t.color));
+      }
+      return res.json({ mois: m, jours });
+    }
     const taches = await prisma.tacheEquipe.findMany({ where: { ...where(o), date: { gte: debut, lte: fin }, ...(pvParam(req) ? { pointVenteId: pvParam(req) } : {}) }, select: { date: true, effectif: true, modele: { select: { couleur: true } }, _count: { select: { affectations: true } } } });
     const jours = Array.from({ length: n }, (_, i) => ({ jour: i + 1, taches: 0, prevus: 0, affectes: 0, couleurs: [] as string[] }));
     for (const t of taches) {

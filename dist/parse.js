@@ -146,7 +146,13 @@ export async function findAllParse(className, where = {}) {
     const results = [];
     for (let skip = 0;; skip += limit) {
         const params = new URLSearchParams({ where: JSON.stringify(where), limit: String(limit), skip: String(skip) });
-        const response = await fetch(`${config.baseUrl}/classes/${encodeURIComponent(className)}?${params}`, { headers: parseHeaders(config, true) });
+        let response;
+        try {
+            response = await fetch(`${config.baseUrl}/classes/${encodeURIComponent(className)}?${params}`, { headers: parseHeaders(config, true) });
+        }
+        catch {
+            throw new HttpError(503, "Le service de données Parse est temporairement indisponible.");
+        }
         const body = (await response.json().catch(() => ({})));
         if (!response.ok)
             throw new HttpError(502, `Lecture Parse ${className} impossible : ${body.error ?? response.statusText}`);
@@ -161,11 +167,17 @@ export async function updateParse(className, objectId, data) {
     const config = parseConfig();
     if (!config)
         throw new HttpError(503, "La configuration Parse Server est incomplète.");
-    const response = await fetch(`${config.baseUrl}/classes/${encodeURIComponent(className)}/${encodeURIComponent(objectId)}`, {
-        method: "PUT",
-        headers: parseHeaders(config, true),
-        body: JSON.stringify(parsePayload(data)),
-    });
+    let response;
+    try {
+        response = await fetch(`${config.baseUrl}/classes/${encodeURIComponent(className)}/${encodeURIComponent(objectId)}`, {
+            method: "PUT",
+            headers: parseHeaders(config, true),
+            body: JSON.stringify(parsePayload(data)),
+        });
+    }
+    catch {
+        throw new HttpError(503, "Le service de données Parse est temporairement indisponible.");
+    }
     const body = (await response.json().catch(() => ({})));
     if (!response.ok)
         throw new HttpError(502, `Mise à jour Parse ${className} impossible : ${body.error ?? response.statusText}`);

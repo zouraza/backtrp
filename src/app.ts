@@ -1,7 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from "express";
 import cookieParser from "cookie-parser";
 import { ZodError } from "zod";
-import { Prisma } from "@prisma/client";
 import { HttpError, readSession } from "./auth.js";
 import { authRouter } from "./routes/auth.js";
 import { cooperativeRouter } from "./routes/cooperative.js";
@@ -28,11 +27,6 @@ import { activitesRouter } from "./routes/activitesRoutes.js";
 import { materielRouter } from "./routes/materiel.js";
 import { departsRouter, partageRouter } from "./routes/departs.js";
 import { espaceRouter } from "./routes/espace.js";
-import { espaceParseDashboardRouter } from "./routes/espaceParseDashboard.js";
-import { espaceParseProfilRouter } from "./routes/espaceParseProfil.js";
-import { espaceParseServicesRouter } from "./routes/espaceParseServices.js";
-import { servicesParsePointsVenteRouter } from "./routes/servicesParsePointsVente.js";
-import { espaceParseMembresRouter } from "./routes/espaceParseMembres.js";
 import { documentsV2Router } from "./routes/documentsV2.js";
 import { distributionRouter } from "./routes/distribution.js";
 import { tableauDeBordRouter } from "./routes/tableauDeBord.js";
@@ -87,11 +81,6 @@ export function createApp() {
   app.use("/api", tableauDeBordRouter); // /api/tableau-de-bord (filtre et regroupement par activité)
   app.use("/api", distributionRouter); // accords de distribution, relevés de commissions, bordereau des assurés
   app.use("/api", documentsV2Router); // /api/documents-v2/*
-  app.use("/api", espaceParseDashboardRouter); // tableau de bord Parse, avant les anciennes routes Prisma
-  app.use("/api", espaceParseProfilRouter); // profil Parse, avant l'ancienne route Prisma
-  app.use("/api", espaceParseServicesRouter); // services Parse, avant l'ancienne route Prisma
-  app.use("/api/services", servicesParsePointsVenteRouter); // points de vente Parse
-  app.use("/api", espaceParseMembresRouter); // membres Parse
   app.use("/api", espaceRouter); // /api/espace/* : espaces partenaire et organisation
   app.use("/api", departsRouter); // /api/departs/*, /api/manifestes, /api/versements, /api/quitus
   app.use("/api", apiGestionRouter); // /api/admin/api-clients*, /api/admin/api/* : gestion des API (super admin)
@@ -113,9 +102,6 @@ export function createApp() {
     }
     if (err instanceof ZodError) {
       return res.status(400).json({ error: err.issues[0]?.message ?? "Données invalides.", issues: err.issues });
-    }
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-      return res.status(409).json({ error: "Cet enregistrement existe déjà." });
     }
     console.error(err);
     res.status(500).json({ error: "Une erreur est survenue." });

@@ -18,6 +18,13 @@ referenceRouter.get(
 referenceRouter.get(
   "/vehicle-models",
   ah(async (_req, res) => {
+    if (isParseAuthConfigured()) {
+      type ParseModel = ParseObject & Record<string, any>;
+      const models = await findAllParse<ParseModel>("CppModeleVehicule");
+      return res.json(models
+        .sort((a, b) => String(a.name ?? a.nom ?? "").localeCompare(String(b.name ?? b.nom ?? "")))
+        .map((m) => ({ ...m, id: m.objectId, name: String(m.name ?? m.nom ?? "") })));
+    }
     res.json(
       await prisma.vehicleModel.findMany({
         include: { transportType: { select: { name: true } } },

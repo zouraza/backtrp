@@ -11,7 +11,7 @@ import { coopForWrite, coopScope, HttpError, requireAuth, requireRole } from "..
 import { ah, searchParam } from "../util.js";
 import { activiteSchema } from "../activites.js";
 import { activiteParam } from "../activites.js";
-import { createParse, deleteParse, findAllParse, updateParse, type ParseObject } from "../parse.js";
+import { createParse, deleteParse, findAllParse, isParseAuthConfigured, updateParse, type ParseObject } from "../parse.js";
 
 export const reseauRouter = Router();
 reseauRouter.use(requireAuth);
@@ -37,6 +37,23 @@ reseauRouter.get(
   "/villes",
   ah(async (req, res) => {
     const search = searchParam(req);
+    if (process.env.PARSE_APP_ID && process.env.PARSE_API_KEY_REST) {
+      type ParseVille = ParseObject & Record<string, any>;
+      const [rows, arrets] = await Promise.all([
+        findAllParse<ParseVille>("CppVille"),
+        findAllParse<ParseObject & Record<string, any>>("CppBusArret"),
+      ]);
+      const text = search?.toLocaleLowerCase();
+      const count = new Map<string, number>();
+      for (const a of arrets) {
+        const cityId = a.cityId && typeof a.cityId === "object" ? String(a.cityId.objectId ?? "") : String(a.cityId ?? "");
+        if (cityId) count.set(cityId, (count.get(cityId) ?? 0) + 1);
+      }
+      return res.json(rows
+        .filter((v) => !text || [v.name, v.code, v.region].some((x) => String(x ?? "").toLocaleLowerCase().includes(text)))
+        .sort((a, b) => String(a.name ?? "").localeCompare(String(b.name ?? "")))
+        .map((v) => ({ ...v, id: v.objectId, _count: { arrets: count.get(v.objectId) ?? 0, reseauDeparts: 0, reseauArrivees: 0 } })));
+    }
     const villes = await prisma.city.findMany({
       where: search ? { OR: [{ name: { contains: search, mode: "insensitive" } }, { code: { contains: search, mode: "insensitive" } }, { region: { contains: search, mode: "insensitive" } }] } : {},
       orderBy: { name: "asc" },
@@ -157,9 +174,8 @@ async function findParseArret(id: string) {
 }
 
 async function parseArretDto(a: ParseArret, passageCount = 0) {
-  const city = (await prisma.city.findUnique({ where: { id: String(a.cityId ?? "") }, select: { id: true, name: true, code: true } })) ?? {
-    id: String(a.cityId ?? ""), name: String(a.cityName ?? ""), code: "",
-  };
+  const cityRef = a.cityId && typeof a.cityId === "object" ? String(a.cityId.objectId ?? "") : String(a.cityId ?? "");
+  const city = { id: cityRef, name: String(a.cityName ?? ""), code: String(a.cityCode ?? "") };
   return {
     id: a.objectId, prismaId: a.prismaId ?? null, cityId: String(a.cityId ?? city.id), city,
     nom: a.nom ?? "", code: a.code ?? null, type: a.type ?? "ARRET", typesLignes: parseTypesLignes(a.typesLignes),
@@ -177,7 +193,7 @@ reseauRouter.get(
     const activite = activiteParam(req.query.activite);
     const parseWhere = req.user!.role === "ADMIN" ? {} : { cooperativeId: req.user!.cooperativeId ?? "__aucune__" };
     const parseRows = await findAllParse<ParseArret>("CppBusArret", parseWhere);
-    if (parseRows.length) {
+    if (isParseAuthConfigured()) {
       const lines = await findAllParse<ParseObject & Record<string, any>>("CppLigneTaxibrousse");
       const countFor = (id: string, prismaId?: string) => lines.reduce((n, line) => n + [...(Array.isArray(line.aller) ? line.aller : []), ...(Array.isArray(line.retour) ? line.retour : [])].filter((p: any) => String(p?.arretId ?? "") === id || String(p?.arretId ?? "") === String(prismaId ?? "")).length, 0);
       const filtered = parseRows.filter((a) => (!villeId || String(a.cityId) === villeId) && (!activite || parseTypesLignes(a.typesLignes).includes(activite)) && (!search || `${a.nom ?? ""} ${a.code ?? ""}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())));

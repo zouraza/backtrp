@@ -631,6 +631,27 @@ vehiculesV2Router.get("/files/:name", ah(async (req, res) => {
     const name = String(req.params.name);
     if (!SAFE_NAME.test(name))
         throw new HttpError(404, "Fichier introuvable.");
+    if (isParseAuthConfigured()) {
+        const docs = await findAllParse("CppVehiculeDocument", { fichier: name });
+        const scope = coopScope(req);
+        let authorised = false;
+        for (const doc of docs) {
+            const vehicleId = parsePointerId(doc.vehiculeId ?? doc.vehicule);
+            if (!vehicleId)
+                continue;
+            const vehicle = (await findAllParse("CppTransportVehicule", { objectId: vehicleId }))[0];
+            const cooperativeId = parsePointerId(vehicle?.cooperative ?? vehicle?.cooperativeId);
+            if (vehicle && (!scope.cooperativeId || cooperativeId === scope.cooperativeId)) {
+                authorised = true;
+                break;
+            }
+        }
+        if (!authorised)
+            throw new HttpError(404, "Fichier introuvable.");
+        res.setHeader("Cache-Control", "private, max-age=3600");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        return res.sendFile(name, { root: UPLOAD_DIR });
+    }
     const scope = coopScope(req);
     const [photo, doc] = await Promise.all([
         prisma.vehiculePhoto.findFirst({ where: { fichier: name, vehicule: scope }, select: { id: true } }),

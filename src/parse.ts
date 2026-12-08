@@ -79,14 +79,14 @@ export async function loginWithParse(username: string, password: string) {
     throw new HttpError(502, body.error ?? "Le service d'authentification a retourné une erreur.");
   }
   const role = await resolveRole(config, body as ParseLoginResponse)
-    ?? (pointerObjectId(body.partenaireId) ? "PARTENAIRE" : null)
-    ?? (pointerObjectId(body.cooperativeId) ? "COOPERATIVE" : null)
-    ?? (pointerObjectId(body.organisationId) ? "ORGANISATION" : null);
+    ?? (typeof body.partenaireId === "string" && body.partenaireId ? "PARTENAIRE" : null)
+    ?? (typeof body.cooperativeId === "string" && body.cooperativeId ? "COOPERATIVE" : null)
+    ?? (typeof body.organisationId === "string" && body.organisationId ? "ORGANISATION" : null);
   if (typeof body.objectId !== "string" || typeof body.username !== "string" || !role) {
     throw new HttpError(403, "Le compte Parse ne possède pas un profil CPP-Transport valide.");
   }
 
-  const cooperativeId = await resolveCooperativeId(config, body.objectId, pointerObjectId(body.cooperativeId));
+  const cooperativeId = await resolveCooperativeId(config, body.objectId, typeof body.cooperativeId === "string" ? body.cooperativeId : null);
   return {
     id: body.objectId,
     username: body.username,
@@ -100,23 +100,14 @@ export async function loginWithParse(username: string, password: string) {
         : body.username,
     cooperativeId,
     cooperativeName: typeof body.cooperativeName === "string" ? body.cooperativeName : null,
-    organisationId: pointerObjectId(body.organisationId),
+    organisationId: typeof body.organisationId === "string" ? body.organisationId : null,
     organisationNom: typeof body.organisationNom === "string" ? body.organisationNom : null,
     organisationType: typeof body.organisationType === "string" ? body.organisationType : null,
-    partenaireId: pointerObjectId(body.partenaireId),
+    partenaireId: typeof body.partenaireId === "string" ? body.partenaireId : null,
     partenaireNom: typeof body.partenaireNom === "string" ? body.partenaireNom : null,
     mustChangePassword: body.mustChangePassword === true,
     sessionHeures: typeof body.sessionHeures === "number" ? body.sessionHeures : undefined,
   } satisfies ParseSessionUser;
-}
-
-function pointerObjectId(value: unknown): string | null {
-  if (typeof value === "string" && value) return value;
-  if (value && typeof value === "object") {
-    const id = (value as { objectId?: unknown }).objectId;
-    return typeof id === "string" && id ? id : null;
-  }
-  return null;
 }
 
 /** Résout la coopérative liée par la classe Parse CppUserCooperative. */
@@ -185,7 +176,12 @@ export async function findAllParse<T extends ParseObject>(className: string, whe
   const results: T[] = [];
   for (let skip = 0; ; skip += limit) {
     const params = new URLSearchParams({ where: JSON.stringify(where), limit: String(limit), skip: String(skip) });
-    const response = await fetch(`${config.baseUrl}/classes/${encodeURIComponent(className)}?${params}`, { headers: parseHeaders(config, true) });
+    let response: Response;
+    try {
+      response = await fetch(`${config.baseUrl}/classes/${encodeURIComponent(className)}?${params}`, { headers: parseHeaders(config, true) });
+    } catch {
+      throw new HttpError(503, "Le service de données Parse est temporairement indisponible.");
+    }
     const body = (await response.json().catch(() => ({}))) as { results?: T[]; error?: string };
     if (!response.ok) throw new HttpError(502, `Lecture Parse ${className} impossible : ${body.error ?? response.statusText}`);
     const page = body.results ?? [];
@@ -198,11 +194,16 @@ export async function findAllParse<T extends ParseObject>(className: string, whe
 export async function updateParse<T extends ParseObject>(className: string, objectId: string, data: Record<string, unknown>) {
   const config = parseConfig();
   if (!config) throw new HttpError(503, "La configuration Parse Server est incomplète.");
-  const response = await fetch(`${config.baseUrl}/classes/${encodeURIComponent(className)}/${encodeURIComponent(objectId)}`, {
-    method: "PUT",
-    headers: parseHeaders(config, true),
-    body: JSON.stringify(parsePayload(data)),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${config.baseUrl}/classes/${encodeURIComponent(className)}/${encodeURIComponent(objectId)}`, {
+      method: "PUT",
+      headers: parseHeaders(config, true),
+      body: JSON.stringify(parsePayload(data)),
+    });
+  } catch {
+    throw new HttpError(503, "Le service de données Parse est temporairement indisponible.");
+  }
   const body = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (!response.ok) throw new HttpError(502, `Mise à jour Parse ${className} impossible : ${body.error ?? response.statusText}`);
   return body as T;

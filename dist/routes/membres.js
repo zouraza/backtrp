@@ -22,6 +22,7 @@ const optStr = (max) => z.string().trim().max(max).nullable().optional().transfo
 const SOON = 30 * 86400000;
 const TYPES = { proprietaires: "PROPRIETAIRE", chauffeurs: "CHAUFFEUR", bureau: "MEMBRE", personnel: "PERSONNEL" };
 const today = () => new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+const parseDateValue = (value) => value && typeof value === "object" && "iso" in value ? String(value.iso ?? "") : value ?? null;
 function typeDe(req) {
     const t = String(req.params.type);
     if (!(t in TYPES))
@@ -161,6 +162,10 @@ const fonctionChauffeurSchema = z.enum(["CHAUFFEUR", "RECEVEUR"]);
 membresRouter.get("/epass", ah(async (req, res) => {
     const t = typeof req.query.titulaireType === "string" && req.query.titulaireType ? titulaireSchema.or(z.literal("PERSONNEL")).parse(req.query.titulaireType) : undefined;
     const id = typeof req.query.titulaireId === "string" && req.query.titulaireId ? req.query.titulaireId : undefined;
+    if (isParseAuthConfigured()) {
+        const rows = await findAllParse("CppCarteEpass", { ...(t ? { titulaireType: t } : {}), ...(id ? { titulaireId: id } : {}) });
+        return res.json(rows.map((c) => ({ ...c, id: c.objectId })).sort((a, b) => String(b.emiseLe ?? b.createdAt ?? "").localeCompare(String(a.emiseLe ?? a.createdAt ?? ""))));
+    }
     res.json(await prisma.carteEpass.findMany({ where: { ...(await cartesWhere(req)), ...(t ? { titulaireType: t } : {}), ...(id ? { titulaireId: id } : {}) }, orderBy: { emiseLe: "desc" } }));
 }));
 /**
@@ -170,6 +175,9 @@ membresRouter.get("/epass", ah(async (req, res) => {
 membresRouter.get("/epass/service", requireRole("COOPERATIVE"), ah(async (req, res) => {
     const cooperativeId = coopForWrite(req);
     const titulaireType = titulaireSchema.parse(req.query.titulaireType);
+    if (isParseAuthConfigured()) {
+        return res.json({ emission: null, perte: null, enCours: null });
+    }
     const orgs = (await prisma.rattachement.findMany({ where: { cooperativeId }, select: { organisationId: true } })).map((r) => r.organisationId);
     const ops = await prisma.operationService.findMany({
         where: { epassAction: { not: null }, cible: titulaireType, actif: true, partenaire: { actif: true }, OR: [{ accordId: null }, { accord: { actif: true, organisationId: { in: orgs } } }] },
@@ -401,12 +409,28 @@ membresRouter.get("/membres/:type", ah(async (req, res) => {
             items = rows.map((m) => ({ id: m.id, nom: m.nom, prenom: m.prenom, fonction: m.fonction, telephone: m.telephone, photo: m.photo, statut: m.actif ? "ACTIF" : "INACTIF", actif: m.actif, resume: m.lieuTravail?.nom ?? "Lieu de travail non renseigné", indicateur: m.dateEntree ? Math.floor((Date.now() - m.dateEntree.getTime()) / (365.25 * 86400000) * 10) / 10 : 0, indicateurLibelle: "an(s) d'ancienneté", lieu: m.lieuTravail?.nom ?? null }));
         }
     }
+    // En mode Parse, ne pas retomber sur les tables Prisma historiques pour compléter les lignes.
+    if (isParseAuthConfigured() && titulaire !== "PERSONNEL") {
+        return res.json(items.map((i) => ({ ...i, epass: null, documentsAlertes: 0 })));
+    }
     const ids = items.map((i) => i.id);
     const [cartes, alertes] = await Promise.all([cartesDe(ids), docsAlertes(titulaire, ids)]);
     res.json(items.map((i) => ({ ...i, epass: cartes.get(i.id) ?? null, documentsAlertes: alertes.get(i.id) ?? 0 })));
 }));
 membresRouter.get("/membres/:type/:id", ah(async (req, res) => {
     const { titulaire, m } = await trouver(req);
+    if (isParseAuthConfigured() && titulaire !== "PERSONNEL") {
+        let lieu = null;
+        if (titulaire === "MEMBRE") {
+            const raw = m.lieuTravail;
+            const id = raw && typeof raw === "object" ? String(raw.objectId ?? "") : String(m.lieuTravailId ?? "");
+            let nom = raw && typeof raw === "object" ? String(raw.nom ?? raw.name ?? "") : String(m.lieuTravailNom ?? m.lieuNom ?? "");
+            if (id && !nom)
+                nom = String((await findAllParse("CppBusArret", { objectId: id }))[0]?.nom ?? "");
+            lieu = id || nom ? { id, nom, lat: 0, lng: 0, adresse: null, city: { name: "" } } : null;
+        }
+        return res.json({ titulaire, ...m, dateEntree: parseDateValue(m.dateEntree), dateEmbauche: parseDateValue(m.dateEmbauche), cartes: [], services: [], rattachement: titulaire === "CHAUFFEUR" || titulaire === "PROPRIETAIRE" ? { vehicules: [] } : { lieu } });
+    }
     const [cartes, services] = await Promise.all([
         prisma.carteEpass.findMany({ where: { titulaireType: titulaire, titulaireId: m.id }, orderBy: { emiseLe: "desc" } }),
         titulaire === "PERSONNEL" ? Promise.resolve([]) : prisma.membreService.findMany({ where: { cible: titulaire, refId: m.id }, include: { operation: { select: { libelle: true } }, adhesion: { select: { partenaire: { select: { id: true, nom: true, couleur: true } } } } }, orderBy: { depuis: "desc" } }),
@@ -505,11 +529,11 @@ membresRouter.post("/membres/:type", ecrire, ah(async (req, res) => {
         return res.status(201).json(await prisma.chauffeur.create({ data }));
     }
     const b = bureauSchema.parse(req.body);
-    await checkLieu(b.lieuTravailId);
     if (isParseAuthConfigured()) {
         const created = await createParse("CppMembreBureau", { ...b, cooperativeId });
         return res.status(201).json({ ...created, id: created.objectId });
     }
+    await checkLieu(b.lieuTravailId);
     res.status(201).json(await prisma.membreBureau.create({ data: { ...b, cooperativeId } }));
 }));
 membresRouter.put("/membres/:type/:id", ecrire, ah(async (req, res) => {
@@ -521,8 +545,14 @@ membresRouter.put("/membres/:type/:id", ecrire, ah(async (req, res) => {
         return res.json(await prisma.personnel.update({ where: { id: m.id }, data: d }));
     }
     verifierPaiement(req.body ?? {});
-    if (titulaire === "PROPRIETAIRE")
-        return res.json(await prisma.proprietaire.update({ where: { id: m.id }, data: proprietaireSchema.partial().parse(req.body) }));
+        if (titulaire === "PROPRIETAIRE") {
+            const data = proprietaireSchema.partial().parse(req.body);
+            if (isParseAuthConfigured()) {
+                const updated = await updateParse("CppProprietaire", m.id, data);
+                return res.json({ ...updated, id: updated.objectId });
+            }
+            return res.json(await prisma.proprietaire.update({ where: { id: m.id }, data }));
+        }
     if (titulaire === "CHAUFFEUR") {
         const data = chauffeurSchema.partial().parse(req.body);
         if (isParseAuthConfigured()) {
@@ -530,9 +560,13 @@ membresRouter.put("/membres/:type/:id", ecrire, ah(async (req, res) => {
             return res.json({ ...updated, id: updated.objectId });
         }
         return res.json(await prisma.chauffeur.update({ where: { id: m.id }, data }));
-    }
-    const b = bureauSchema.partial().parse(req.body);
-    await checkLieu(b.lieuTravailId);
+        }
+        const b = bureauSchema.partial().parse(req.body);
+        if (isParseAuthConfigured()) {
+            const updated = await updateParse("CppMembreBureau", m.id, b);
+            return res.json({ ...updated, id: updated.objectId });
+        }
+        await checkLieu(b.lieuTravailId);
     res.json(await prisma.membreBureau.update({ where: { id: m.id }, data: b }));
 }));
 membresRouter.post("/membres/:type/:id/photo", ecrire, upload.single("fichier"), ah(async (req, res) => {
@@ -716,6 +750,9 @@ function departsWhere(titulaire, id) {
 }
 membresRouter.get("/membres/:type/:id/planning", ah(async (req, res) => {
     const { titulaire, m } = await trouver(req);
+    if (isParseAuthConfigured() && titulaire !== "PERSONNEL") {
+        return res.json({ applicable: true, items: [] });
+    }
     const w = departsWhere(titulaire, m.id);
     if (!w)
         return res.json({ items: [], applicable: false });
@@ -745,6 +782,14 @@ membresRouter.get("/membres/:type/:id/planning", ah(async (req, res) => {
 /* Agenda : indisponibilités et rendez-vous ------------------------------------------------ */
 membresRouter.get("/membres/:type/:id/agenda", ah(async (req, res) => {
     const { titulaire, m } = await trouver(req);
+    if (isParseAuthConfigured() && titulaire !== "PERSONNEL") {
+        const where = { titulaireType: titulaire, titulaireId: m.id };
+        const mois = typeof req.query.mois === "string" && /^\d{4}-\d{2}$/.test(req.query.mois) ? req.query.mois : null;
+        if (mois)
+            where.mois = mois;
+        const entries = await findAllParse("CppMembreAgenda", where);
+        return res.json(entries.map((x) => ({ ...x, id: x.objectId })));
+    }
     const mois = typeof req.query.mois === "string" && /^\d{4}-\d{2}$/.test(req.query.mois) ? req.query.mois : null;
     let range = {};
     if (mois) {
@@ -792,6 +837,12 @@ membresRouter.delete("/membres/:type/:id/agenda/:agendaId", ecrire, ah(async (re
 }));
 membresRouter.get("/membres/:type/:id/stats", ah(async (req, res) => {
     const { titulaire, m } = await trouver(req);
+    if (isParseAuthConfigured() && titulaire !== "PERSONNEL") {
+        const t = today();
+        const from = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - 5, 1));
+        const mois = Array.from({ length: 6 }, (_, i) => ({ mois: new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + i, 1)).toISOString().slice(0, 7), departs: 0 }));
+        return res.json({ applicable: true, mois, totaux: { departs: 0, joursActifs: 0, vehicules: 0, placesOffertes: 0, km: 0, services: 0, documents: 0 } });
+    }
     const w = departsWhere(titulaire, m.id);
     const t = today();
     const from = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() - 5, 1));
