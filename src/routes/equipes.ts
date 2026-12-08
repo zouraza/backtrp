@@ -23,6 +23,12 @@ export type Proprietaire = { cooperativeId?: string; partenaireId?: string; orga
 export async function proprietaireDe(req: Request): Promise<Proprietaire> {
   const u = req.user!;
   if (u.role === "COOPERATIVE" || u.role === "AGENT") return { cooperativeId: u.cooperativeId! };
+  // En mode Parse, les identifiants de périmètre sont déjà issus de la session
+  // Parse. Ne consultez pas la table Prisma locale (absente sur Render).
+  if (isParseAuthConfigured()) {
+    if (u.role === "PARTENAIRE" && u.partenaireId) return { partenaireId: u.partenaireId };
+    if (u.role === "ORGANISATION" && u.organisationId) return { organisationId: u.organisationId };
+  }
   const me = await prisma.user.findUnique({ where: { id: u.id }, select: { partenaireId: true, organisationId: true } });
   if (u.role === "PARTENAIRE") {
     if (me?.partenaireId) return { partenaireId: me.partenaireId };
