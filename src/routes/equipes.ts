@@ -23,15 +23,10 @@ export type Proprietaire = { cooperativeId?: string; partenaireId?: string; orga
 export async function proprietaireDe(req: Request): Promise<Proprietaire> {
   const u = req.user!;
   if (u.role === "COOPERATIVE" || u.role === "AGENT") return { cooperativeId: u.cooperativeId! };
-  const me = await prisma.user.findUnique({ where: { id: u.id }, select: { partenaireId: true, organisationId: true } });
   if (u.role === "PARTENAIRE") {
-    if (me?.partenaireId) return { partenaireId: me.partenaireId };
-    if (u.partenaireId) {
-      const p = (await findAllParse<ParseObject & { prismaId?: string }>("Partenaire", { objectId: u.partenaireId }))[0];
-      return { partenaireId: p?.prismaId ?? u.partenaireId };
-    }
+    if (u.partenaireId) return { partenaireId: u.partenaireId };
   }
-  if (u.role === "ORGANISATION" && (me?.organisationId ?? u.organisationId)) return { organisationId: me?.organisationId ?? u.organisationId! };
+  if (u.role === "ORGANISATION" && u.organisationId) return { organisationId: u.organisationId };
   if (u.role === "ADMIN") {
     const q = (k: string) => (typeof req.query[k] === "string" && req.query[k] ? String(req.query[k]) : undefined);
     if (q("cooperativeId")) return { cooperativeId: q("cooperativeId") };
