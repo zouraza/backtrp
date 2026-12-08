@@ -35,15 +35,22 @@ import { locauxRouter } from "./routes/locaux.js";
 import { exploitationRouter } from "./routes/exploitation.js";
 import { rapportJson, rapportXlsx, rapportsRouter } from "./routes/rapports.js";
 import multer from "multer";
-import { cors } from "./cors.js";
 
 export function createApp() {
   const app = express();
   app.disable("x-powered-by");
-  app.use(cors({
-    origin: "https://transport-nu-beryl.vercel.app",
-    credentials: true,
-  }));
+  const origins = (process.env.WEB_ORIGIN ?? "http://localhost:5180").split(",").map((value) => value.trim()).filter(Boolean);
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && origins.includes(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+      res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS");
+    }
+    if (req.method === "OPTIONS") return res.sendStatus(204);
+    next();
+  });
   app.use(express.json({ limit: "1mb" }));
   app.use(cookieParser());
   app.use(readSession);
