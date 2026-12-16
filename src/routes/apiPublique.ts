@@ -7,6 +7,8 @@
  *   GET  /api/public/v1/moi
  *   GET  /api/public/v1/cooperatives
  *   GET  /api/public/v1/cooperatives/:cooperativeId/lignes
+ *   GET  /api/public/v1/chauffeurs[?cooperativeId=&search=&type=CHAUFFEUR|RECEVEUR&page=&taille=]
+ *   GET  /api/public/v1/vehicules[?cooperativeId=&search=&statut=&page=&taille=]
  *   GET  /api/public/v1/villes
  *   GET  /api/public/v1/trajets?depart=TNR
  *   GET  /api/public/v1/disponibilites?depart=TNR&arrivee=WFI&date=2026-12-01[&places=2&clim=1&classe=VIP&confortPlus=1]
@@ -26,7 +28,7 @@ import { ah } from "../util.js";
 import { annulerReservation, creerReservation, etatReglement, planDepart, rechercheSchema, rechercher, reservationInclude, reservationSchema } from "../reservationsCore.js";
 import { hashCle, ipNormalisee, limiterMinute } from "../apiTiers.js";
 import { syncApiAppel, syncApiClientUpdate } from "../apiParseSync.js";
-import { findAllParse } from "../parse.js";
+import { findAllParse, type ParseObject } from "../parse.js";
 import { normaliserActivite, typesLignesParse } from "../activites.js";
 
 export const apiPubliqueRouter = Router();
@@ -61,7 +63,7 @@ async function authCle(req: Request, res: Response, next: NextFunction) {
   try {
     const cle = req.header("x-api-key") ?? "";
     const m = /^cpp_([a-f0-9]{8})_[a-f0-9]{48}$/.exec(cle);
-    const clients = m ? await findAllParse<Record<string, any>>("CppApiClient", { prefixe: m[1] }) : [];
+    const clients = m ? await findAllParse<ParseObject & Record<string, any>>("CppApiClient", { prefixe: m[1] }) : [];
     const c = clients[0] ?? null;
     if (!c || c.cleHash !== hashCle(cle)) throw new HttpError(401, "Clé d'API invalide.");
     const clientId = String(c.legacyId ?? c.objectId);
@@ -82,7 +84,7 @@ async function authCle(req: Request, res: Response, next: NextFunction) {
     }
     if (quotaJour) {
       const minuit = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
-      const appels = await findAllParse<Record<string, any>>("CppApiAppel", { clientId });
+      const appels = await findAllParse<ParseObject & Record<string, any>>("CppApiAppel", { clientId });
       const n = appels.filter((a) => new Date(String(a.date ?? a.createdAt ?? 0)).getTime() >= minuit.getTime()).length;
       if (n >= quotaJour) throw new HttpError(429, `Quota journalier de ${quotaJour} appels atteint.`);
       res.setHeader("X-Quota-Restant", String(quotaJour - n - 1));
@@ -117,6 +119,90 @@ function estCooperativeActive(c: Record<string, any>) {
 function parseId(value: unknown) {
   return value && typeof value === "object" ? String((value as { objectId?: unknown }).objectId ?? "") : String(value ?? "");
 }
+
+function parseIds(value: unknown) {
+  if (Array.isArray(value)) return value.map(parseId).filter(Boolean);
+  const id = parseId(value);
+  return id ? [id] : [];
+}
+
+function appartientAuxCooperatives(row: Record<string, any>, cooperativeIds: string[] | null, cooperativeId?: string) {
+  const ids = parseIds(row.cooperativeId ?? row.cooperative ?? row.coopId);
+  if (cooperativeId && !ids.includes(cooperativeId)) return false;
+  return !cooperativeIds || ids.some((id) => cooperativeIds.includes(id));
+}
+
+function texteRecherche(row: Record<string, any>) {
+  return [row.nom, row.prenom, row.numero, row.immatriculation, row.marque, row.modele, row.name]
+    .filter((value) => typeof value === "string")
+    .join(" ")
+    .toLocaleLowerCase();
+}
+
+function paginationPublique(req: Request) {
+  return z.object({
+    page: z.coerce.number().int().min(1).default(1),
+    taille: z.coerce.number().int().min(1).max(100).default(20),
+    search: z.string().trim().max(100).optional(),
+    cooperativeId: z.string().trim().min(1).optional(),
+  }).parse(req.query);
+}
+
+const typeChauffeurParam = z.enum(["CHAUFFEUR", "RECEVEUR"]).optional();
+
+/** Chauffeurs et véhicules exposés aux applications partenaires, depuis les classes Parse métier. */
+apiPubliqueRouter.get(
+  "/chauffeurs",
+  ah(async (req, res) => {
+    const q = paginationPublique(req);
+    const type = typeChauffeurParam.parse(req.query.type ?? req.query.fonction);
+    const rows = await findAllParse<ParseObject & Record<string, any>>("CppChauffeur");
+    const search = q.search?.toLocaleLowerCase();
+    const filtered = rows
+      .filter((row) => appartientAuxCooperatives(row, coops(req), q.cooperativeId))
+      .filter((row) => !type || String(row.fonction ?? row.type ?? "CHAUFFEUR").toUpperCase() === type)
+      .filter((row) => !search || texteRecherche(row).includes(search))
+      .sort((a, b) => `${a.nom ?? ""} ${a.prenom ?? ""}`.localeCompare(`${b.nom ?? ""} ${b.prenom ?? ""}`));
+    const items = filtered.slice((q.page - 1) * q.taille, q.page * q.taille).map((row) => ({
+      id: row.objectId,
+      cooperativeId: parseId(row.cooperativeId ?? row.cooperative),
+      nom: row.nom ?? null,
+      prenom: row.prenom ?? null,
+      telephone: row.telephone ?? null,
+      fonction: row.fonction ?? "CHAUFFEUR",
+      statut: row.statut ?? "ACTIF",
+    }));
+    res.json({ items, total: filtered.length, page: q.page, taille: q.taille });
+  }),
+);
+
+apiPubliqueRouter.get(
+  "/vehicules",
+  ah(async (req, res) => {
+    const q = paginationPublique(req);
+    const statut = typeof req.query.statut === "string" ? req.query.statut : undefined;
+    const rows = await findAllParse<ParseObject & Record<string, any>>("CppTransportVehicule");
+    const search = q.search?.toLocaleLowerCase();
+    const filtered = rows
+      .filter((row) => appartientAuxCooperatives(row, coops(req), q.cooperativeId))
+      .filter((row) => String(row.type ?? row.typeActivite ?? "").toUpperCase().replace(/[-\s]/g, "_") === "TAXI_BROUSSE")
+      .filter((row) => !statut || String(row.statut ?? row.etat ?? "") === statut)
+      .filter((row) => !search || texteRecherche(row).includes(search))
+      .sort((a, b) => String(a.numero ?? a.immatriculation ?? "").localeCompare(String(b.numero ?? b.immatriculation ?? "")));
+    const items = filtered.slice((q.page - 1) * q.taille, q.page * q.taille).map((row) => ({
+      id: row.objectId,
+      cooperativeId: parseId(row.cooperativeId ?? row.cooperative),
+      numero: row.numero ?? row.immatriculation ?? null,
+      marque: row.marque ?? null,
+      modele: row.modele ?? row.name ?? null,
+      placeMax: row.placeMax ?? row.capacite ?? null,
+      statut: row.statut ?? row.etat ?? null,
+      type: row.type ?? row.typeActivite ?? null,
+      photoUrl: row.photoUrl ?? row.photoAvantUrl ?? null,
+    }));
+    res.json({ items, total: filtered.length, page: q.page, taille: q.taille });
+  }),
+);
 
 function prixLigne(l: Record<string, any>) {
   const direct = [l.price, l.prix, l.prixStandard, l.tarif, l.tarifStandard].find((v) => typeof v === "number" && Number.isFinite(v));
@@ -164,7 +250,7 @@ apiPubliqueRouter.get(
   "/cooperatives",
   ah(async (req, res) => {
     const autorisees = coops(req);
-    const rows = await findAllParse<Record<string, any>>("CppCooperative");
+    const rows = await findAllParse<ParseObject & Record<string, any>>("CppCooperative");
     const cooperatives = rows.filter((c) => estCooperativeActive(c) && (!autorisees || autorisees.includes(c.objectId) || autorisees.includes(String(c.legacyId ?? ""))))
       .map((c) => ({ id: c.objectId, name: String(c.name ?? ""), sigle: c.sigle ?? null, logoUrl: c.logoUrl ?? null, phone: c.phone ?? null, email: c.email ?? null }))
       .filter((c) => c.name)
@@ -179,13 +265,13 @@ apiPubliqueRouter.get(
   ah(async (req, res) => {
     const cooperativeId = String(req.params.cooperativeId);
     const autorisees = coops(req);
-    const cooperatives = await findAllParse<Record<string, any>>("CppCooperative");
+    const cooperatives = await findAllParse<ParseObject & Record<string, any>>("CppCooperative");
     const cooperative = cooperatives.find((c) => (c.objectId === cooperativeId || String(c.legacyId ?? "") === cooperativeId) && estCooperativeActive(c) && (!autorisees || autorisees.includes(c.objectId) || autorisees.includes(String(c.legacyId ?? ""))));
     if (!cooperative) throw new HttpError(404, "Cooperative taxi-brousse introuvable.");
 
     const [rows, cities] = await Promise.all([
-      findAllParse<Record<string, any>>("CppLigneTaxibrousse"),
-      findAllParse<Record<string, any>>("CppVille"),
+      findAllParse<ParseObject & Record<string, any>>("CppLigneTaxibrousse"),
+      findAllParse<ParseObject & Record<string, any>>("CppVille"),
     ]);
     const villes = new Map(cities.flatMap((c) => [
       [c.objectId, c],
