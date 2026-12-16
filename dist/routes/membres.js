@@ -163,7 +163,10 @@ membresRouter.get("/epass", ah(async (req, res) => {
     const t = typeof req.query.titulaireType === "string" && req.query.titulaireType ? titulaireSchema.or(z.literal("PERSONNEL")).parse(req.query.titulaireType) : undefined;
     const id = typeof req.query.titulaireId === "string" && req.query.titulaireId ? req.query.titulaireId : undefined;
     if (isParseAuthConfigured()) {
-        const rows = await findAllParse("CppCarteEpass", { ...(t ? { titulaireType: t } : {}), ...(id ? { titulaireId: id } : {}) });
+        const rows = await findAllParse("CppCarteEpass", {
+            ...(t ? { titulaireType: t } : {}),
+            ...(id ? { titulaireId: id } : {}),
+        });
         return res.json(rows.map((c) => ({ ...c, id: c.objectId })).sort((a, b) => String(b.emiseLe ?? b.createdAt ?? "").localeCompare(String(a.emiseLe ?? a.createdAt ?? ""))));
     }
     res.json(await prisma.carteEpass.findMany({ where: { ...(await cartesWhere(req)), ...(t ? { titulaireType: t } : {}), ...(id ? { titulaireId: id } : {}) }, orderBy: { emiseLe: "desc" } }));
@@ -409,7 +412,8 @@ membresRouter.get("/membres/:type", ah(async (req, res) => {
             items = rows.map((m) => ({ id: m.id, nom: m.nom, prenom: m.prenom, fonction: m.fonction, telephone: m.telephone, photo: m.photo, statut: m.actif ? "ACTIF" : "INACTIF", actif: m.actif, resume: m.lieuTravail?.nom ?? "Lieu de travail non renseigné", indicateur: m.dateEntree ? Math.floor((Date.now() - m.dateEntree.getTime()) / (365.25 * 86400000) * 10) / 10 : 0, indicateurLibelle: "an(s) d'ancienneté", lieu: m.lieuTravail?.nom ?? null }));
         }
     }
-    // En mode Parse, ne pas retomber sur les tables Prisma historiques pour compléter les lignes.
+    // En mode Parse, la liste ne doit pas retomber sur les tables Prisma
+    // historiques pour compléter les lignes.
     if (isParseAuthConfigured() && titulaire !== "PERSONNEL") {
         return res.json(items.map((i) => ({ ...i, epass: null, documentsAlertes: 0 })));
     }
@@ -429,7 +433,15 @@ membresRouter.get("/membres/:type/:id", ah(async (req, res) => {
                 nom = String((await findAllParse("CppBusArret", { objectId: id }))[0]?.nom ?? "");
             lieu = id || nom ? { id, nom, lat: 0, lng: 0, adresse: null, city: { name: "" } } : null;
         }
-        return res.json({ titulaire, ...m, dateEntree: parseDateValue(m.dateEntree), dateEmbauche: parseDateValue(m.dateEmbauche), cartes: [], services: [], rattachement: titulaire === "CHAUFFEUR" || titulaire === "PROPRIETAIRE" ? { vehicules: [] } : { lieu } });
+        return res.json({
+            titulaire,
+            ...m,
+            dateEntree: parseDateValue(m.dateEntree),
+            dateEmbauche: parseDateValue(m.dateEmbauche),
+            cartes: [],
+            services: [],
+            rattachement: titulaire === "CHAUFFEUR" || titulaire === "PROPRIETAIRE" ? { vehicules: [] } : { lieu },
+        });
     }
     const [cartes, services] = await Promise.all([
         prisma.carteEpass.findMany({ where: { titulaireType: titulaire, titulaireId: m.id }, orderBy: { emiseLe: "desc" } }),
@@ -545,14 +557,14 @@ membresRouter.put("/membres/:type/:id", ecrire, ah(async (req, res) => {
         return res.json(await prisma.personnel.update({ where: { id: m.id }, data: d }));
     }
     verifierPaiement(req.body ?? {});
-        if (titulaire === "PROPRIETAIRE") {
-            const data = proprietaireSchema.partial().parse(req.body);
-            if (isParseAuthConfigured()) {
-                const updated = await updateParse("CppProprietaire", m.id, data);
-                return res.json({ ...updated, id: updated.objectId });
-            }
-            return res.json(await prisma.proprietaire.update({ where: { id: m.id }, data }));
+    if (titulaire === "PROPRIETAIRE") {
+        const data = proprietaireSchema.partial().parse(req.body);
+        if (isParseAuthConfigured()) {
+            const updated = await updateParse("CppProprietaire", m.id, data);
+            return res.json({ ...updated, id: updated.objectId });
         }
+        return res.json(await prisma.proprietaire.update({ where: { id: m.id }, data }));
+    }
     if (titulaire === "CHAUFFEUR") {
         const data = chauffeurSchema.partial().parse(req.body);
         if (isParseAuthConfigured()) {
@@ -560,13 +572,13 @@ membresRouter.put("/membres/:type/:id", ecrire, ah(async (req, res) => {
             return res.json({ ...updated, id: updated.objectId });
         }
         return res.json(await prisma.chauffeur.update({ where: { id: m.id }, data }));
-        }
-        const b = bureauSchema.partial().parse(req.body);
-        if (isParseAuthConfigured()) {
-            const updated = await updateParse("CppMembreBureau", m.id, b);
-            return res.json({ ...updated, id: updated.objectId });
-        }
-        await checkLieu(b.lieuTravailId);
+    }
+    const b = bureauSchema.partial().parse(req.body);
+    if (isParseAuthConfigured()) {
+        const updated = await updateParse("CppMembreBureau", m.id, b);
+        return res.json({ ...updated, id: updated.objectId });
+    }
+    await checkLieu(b.lieuTravailId);
     res.json(await prisma.membreBureau.update({ where: { id: m.id }, data: b }));
 }));
 membresRouter.post("/membres/:type/:id/photo", ecrire, upload.single("fichier"), ah(async (req, res) => {

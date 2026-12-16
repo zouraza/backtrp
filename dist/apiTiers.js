@@ -2,8 +2,8 @@
  * API publique des tiers : clés, limites d'usage, journal des appels, usage et coût facturable (docs/API-TIERS.md).
  */
 import { createHash, randomBytes } from "node:crypto";
-import { prisma } from "./db.js";
 import { HttpError } from "./auth.js";
+import { findAllParse } from "./parse.js";
 export const hashCle = (cle) => createHash("sha256").update(cle).digest("hex");
 export function nouvelleCle() {
     const prefixe = randomBytes(4).toString("hex");
@@ -37,31 +37,15 @@ export function bornesPeriode(du, au) {
 const vide = () => ({ appels: 0, erreurs: 0, reservations: 0, annulees: 0, ca: 0 });
 /** Usage par tiers sur [du, au[ : appels journalisés, réservations confirmées (montant) et annulées. */
 export async function usageParTiers(du, au, clientId) {
-    const w = clientId ? { clientId } : {};
-    const [appels, erreurs, resas] = await Promise.all([
-        prisma.apiAppel.groupBy({ by: ["clientId"], where: { ...w, date: { gte: du, lt: au } }, _count: { _all: true } }),
-        prisma.apiAppel.groupBy({ by: ["clientId"], where: { ...w, date: { gte: du, lt: au }, statut: { gte: 400 } }, _count: { _all: true } }),
-        prisma.reservation.groupBy({
-            by: ["apiClientId", "statut"],
-            where: { canal: "API", apiClientId: clientId ?? { not: null }, createdAt: { gte: du, lt: au } },
-            _count: { _all: true },
-            _sum: { montantTotal: true },
-        }),
-    ]);
+    const appelsParse = await findAllParse("CppApiAppel");
+    const appels = appelsParse.filter((a) => (!clientId || a.clientId === clientId) && new Date(a.date) >= du && new Date(a.date) < au);
     const m = new Map();
     const get = (id) => m.get(id) ?? (m.set(id, vide()), m.get(id));
-    for (const a of appels)
-        get(a.clientId).appels = a._count._all;
-    for (const e of erreurs)
-        get(e.clientId).erreurs = e._count._all;
-    for (const r of resas) {
-        const u = get(r.apiClientId);
-        if (r.statut === "CONFIRMEE") {
-            u.reservations += r._count._all;
-            u.ca += r._sum.montantTotal ?? 0;
-        }
-        else
-            u.annulees += r._count._all;
+    for (const a of appels) {
+        const u = get(a.clientId);
+        u.appels++;
+        if (a.statut >= 400)
+            u.erreurs++;
     }
     return { get: (id) => m.get(id) ?? vide() };
 }

@@ -5,6 +5,8 @@
  * Chaque appel authentifié est journalisé (statistiques, rapports, facturation). Documentation : docs/API-TIERS.md.
  *
  *   GET  /api/public/v1/moi
+ *   GET  /api/public/v1/cooperatives
+ *   GET  /api/public/v1/cooperatives/:cooperativeId/lignes
  *   GET  /api/public/v1/villes
  *   GET  /api/public/v1/trajets?depart=TNR
  *   GET  /api/public/v1/disponibilites?depart=TNR&arrivee=WFI&date=2026-12-01[&places=2&clim=1&classe=VIP&confortPlus=1]
@@ -22,6 +24,9 @@ import { HttpError } from "../auth.js";
 import { ah } from "../util.js";
 import { annulerReservation, creerReservation, etatReglement, planDepart, rechercheSchema, rechercher, reservationInclude, reservationSchema } from "../reservationsCore.js";
 import { hashCle, ipNormalisee, limiterMinute } from "../apiTiers.js";
+import { syncApiAppel, syncApiClientUpdate } from "../apiParseSync.js";
+import { findAllParse } from "../parse.js";
+import { normaliserActivite, typesLignesParse } from "../activites.js";
 export const apiPubliqueRouter = Router();
 /** Journalise l'appel à la fin de la réponse (route, statut, durée, IP, message d'erreur). */
 function journaliser(req, res, clientId) {
@@ -35,8 +40,8 @@ function journaliser(req, res, clientId) {
     };
     res.on("finish", () => {
         const route = req.route?.path ? String(req.route.path) : req.path;
-        prisma.apiAppel
-            .create({ data: { clientId, methode: req.method, route, statut: res.statusCode, dureeMs: Date.now() - debut, ip: ipNormalisee(req.ip) || null, erreur } })
+        const data = { legacyId: `${clientId}-${Date.now()}-${Math.random().toString(16).slice(2)}`, clientId, methode: req.method, route, statut: res.statusCode, dureeMs: Date.now() - debut, ip: ipNormalisee(req.ip) || null, erreur };
+        syncApiAppel(data)
             .catch(() => undefined);
     });
 }
@@ -44,31 +49,39 @@ async function authCle(req, res, next) {
     try {
         const cle = req.header("x-api-key") ?? "";
         const m = /^cpp_([a-f0-9]{8})_[a-f0-9]{48}$/.exec(cle);
-        const c = m ? await prisma.apiClient.findUnique({ where: { prefixe: m[1] } }) : null;
+        const clients = m ? await findAllParse("CppApiClient", { prefixe: m[1] }) : [];
+        const c = clients[0] ?? null;
         if (!c || c.cleHash !== hashCle(cle))
             throw new HttpError(401, "Clé d'API invalide.");
-        journaliser(req, res, c.id);
+        const clientId = String(c.legacyId ?? c.objectId);
+        journaliser(req, res, clientId);
         if (!c.actif)
             throw new HttpError(403, c.motifSuspension ? `Clé d'API suspendue : ${c.motifSuspension}` : "Clé d'API désactivée.");
-        if (c.ipAutorisees.length && !c.ipAutorisees.includes(ipNormalisee(req.ip)))
+        const ipAutorisees = Array.isArray(c.ipAutorisees) ? c.ipAutorisees : [];
+        const cooperativeIds = Array.isArray(c.cooperativeIds) ? c.cooperativeIds.map(String) : [];
+        const modesPaiement = Array.isArray(c.modesPaiement) ? c.modesPaiement : [];
+        const limiteMinute = Number(c.limiteMinute ?? 120);
+        const quotaJour = c.quotaJour == null ? null : Number(c.quotaJour);
+        if (ipAutorisees.length && !ipAutorisees.includes(ipNormalisee(req.ip)))
             throw new HttpError(403, "Adresse IP non autorisée pour cette clé.");
-        res.setHeader("X-RateLimit-Limit", String(c.limiteMinute));
+        res.setHeader("X-RateLimit-Limit", String(limiteMinute));
         try {
-            res.setHeader("X-RateLimit-Remaining", String(limiterMinute(c.id, c.limiteMinute)));
+            res.setHeader("X-RateLimit-Remaining", String(limiterMinute(clientId, limiteMinute)));
         }
         catch (e) {
             res.setHeader("Retry-After", "60");
             throw e;
         }
-        if (c.quotaJour) {
+        if (quotaJour) {
             const minuit = new Date(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
-            const n = await prisma.apiAppel.count({ where: { clientId: c.id, date: { gte: minuit } } });
-            if (n >= c.quotaJour)
-                throw new HttpError(429, `Quota journalier de ${c.quotaJour} appels atteint.`);
-            res.setHeader("X-Quota-Restant", String(c.quotaJour - n - 1));
+            const appels = await findAllParse("CppApiAppel", { clientId });
+            const n = appels.filter((a) => new Date(String(a.date ?? a.createdAt ?? 0)).getTime() >= minuit.getTime()).length;
+            if (n >= quotaJour)
+                throw new HttpError(429, `Quota journalier de ${quotaJour} appels atteint.`);
+            res.setHeader("X-Quota-Restant", String(quotaJour - n - 1));
         }
-        await prisma.apiClient.update({ where: { id: c.id }, data: { appels: { increment: 1 }, dernierAppel: new Date() } });
-        req.apiClient = { id: c.id, nom: c.nom, cooperativeIds: c.cooperativeIds, modesPaiement: c.modesPaiement, quotaJour: c.quotaJour, limiteMinute: c.limiteMinute };
+        await syncApiClientUpdate(clientId, { appels: { __op: "Increment", amount: 1 }, dernierAppel: new Date() });
+        req.apiClient = { id: clientId, nom: String(c.nom ?? ""), cooperativeIds, modesPaiement, quotaJour, limiteMinute };
         next();
     }
     catch (e) {
@@ -78,6 +91,29 @@ async function authCle(req, res, next) {
 apiPubliqueRouter.use(authCle);
 const coops = (req) => (req.apiClient.cooperativeIds.length ? req.apiClient.cooperativeIds : null);
 const filtreCoop = (req) => (coops(req) ? { cooperativeId: { in: coops(req) } } : {});
+/** Coopératives et lignes visibles par un tiers pour l'activité taxi-brousse. */
+const filtreTaxiBrousse = (req) => ({
+    active: true,
+    typesLignes: { has: "TAXI_BROUSSE" },
+    ...(coops(req) ? { id: { in: coops(req) } } : {}),
+});
+function estTaxiBrousse(value) {
+    return typesLignesParse(value).some((x) => normaliserActivite(x) === "TAXI_BROUSSE") || normaliserActivite(value) === "TAXI_BROUSSE";
+}
+function estCooperativeActive(c) {
+    return c.active !== false && c.actif !== false && estTaxiBrousse(c.typesLignes);
+}
+function parseId(value) {
+    return value && typeof value === "object" ? String(value.objectId ?? "") : String(value ?? "");
+}
+function prixLigne(l) {
+    const direct = [l.price, l.prix, l.prixStandard, l.tarif, l.tarifStandard].find((v) => typeof v === "number" && Number.isFinite(v));
+    if (typeof direct === "number")
+        return direct;
+    const cellules = Array.isArray(l.matrice) ? l.matrice : [];
+    const cellule = cellules.find((c) => typeof c?.prixStandard === "number" || typeof c?.price === "number" || typeof c?.prix === "number");
+    return cellule?.prixStandard ?? cellule?.price ?? cellule?.prix ?? null;
+}
 /** Réponse publique : jamais de champ interne (auteur, coopérative complète…). */
 function publique(r) {
     return {
@@ -105,6 +141,70 @@ apiPubliqueRouter.get("/moi", ah(async (req, res) => {
         prisma.cooperative.findMany({ where: coops(req) ? { id: { in: coops(req) } } : { lignes: { some: {} } }, select: { name: true, sigle: true }, orderBy: { name: "asc" } }),
     ]);
     res.json({ nom: c.nom, cooperatives, modesPaiement: c.modesPaiement.length ? c.modesPaiement : "selon la coopérative", limites: { parMinute: c.limiteMinute, parJour: c.quotaJour }, appelsAujourdhui });
+}));
+/** Coopératives actives qui proposent l'activité taxi-brousse. */
+apiPubliqueRouter.get("/cooperatives", ah(async (req, res) => {
+    const autorisees = coops(req);
+    const rows = await findAllParse("CppCooperative");
+    const cooperatives = rows.filter((c) => estCooperativeActive(c) && (!autorisees || autorisees.includes(c.objectId) || autorisees.includes(String(c.legacyId ?? ""))))
+        .map((c) => ({ id: c.objectId, name: String(c.name ?? ""), sigle: c.sigle ?? null, logoUrl: c.logoUrl ?? null, phone: c.phone ?? null, email: c.email ?? null }))
+        .filter((c) => c.name)
+        .sort((a, b) => a.name.localeCompare(b.name));
+    res.json(cooperatives);
+}));
+/** Lignes taxi-brousse actives d'une coopérative accessible. */
+apiPubliqueRouter.get("/cooperatives/:cooperativeId/lignes", ah(async (req, res) => {
+    const cooperativeId = String(req.params.cooperativeId);
+    const autorisees = coops(req);
+    const cooperatives = await findAllParse("CppCooperative");
+    const cooperative = cooperatives.find((c) => (c.objectId === cooperativeId || String(c.legacyId ?? "") === cooperativeId) && estCooperativeActive(c) && (!autorisees || autorisees.includes(c.objectId) || autorisees.includes(String(c.legacyId ?? ""))));
+    if (!cooperative)
+        throw new HttpError(404, "Cooperative taxi-brousse introuvable.");
+    const [rows, cities] = await Promise.all([
+        findAllParse("CppLigneTaxibrousse"),
+        findAllParse("CppVille"),
+    ]);
+    const villes = new Map(cities.flatMap((c) => [
+        [c.objectId, c],
+        [String(c.prismaId ?? ""), c],
+        [String(c.id ?? ""), c],
+        [String(c.code ?? "").toUpperCase(), c],
+    ]).filter(([id]) => id));
+    const ville = (value, fallbackId, fallbackName) => {
+        const id = parseId(value) || String(fallbackId ?? "");
+        const name = String(fallbackName ?? "").trim().toLocaleLowerCase();
+        const c = villes.get(id) ?? villes.get(id.toUpperCase())
+            ?? (name ? cities.find((x) => String(x.name ?? x.nom ?? x.libelle ?? "").trim().toLocaleLowerCase().includes(name)) : undefined);
+        return c ? { id: c.objectId, name: String(c.name ?? c.nom ?? c.libelle ?? ""), code: String(c.code ?? "") } : null;
+    };
+    const lignes = rows.filter((l) => (String(l.cooperativeId ?? l.cooperative?.objectId ?? "") === cooperativeId || String(l.cooperativeId ?? l.cooperative?.legacyId ?? "") === String(cooperative.objectId) || String(l.cooperativeId ?? "") === String(cooperative.legacyId ?? "")) && l.active !== false && l.actif !== false && (!l.type || normaliserActivite(l.type) === "TAXI_BROUSSE"))
+        .map((l) => {
+        // Les anciennes lignes Parse ne contiennent parfois que `code: TNR->ATJ`.
+        const [codeDepart, codeArrivee] = String(l.code ?? "").split(/\s*(?:->|→)\s*/);
+        // Certaines anciennes lignes utilisent `Destination: "TANA - ANTSIRABE"`
+        // et un ancien code ville (`ATJ`). La ville Parse est alors retrouvée par son nom.
+        const destinationDescription = String(l.Destination ?? l.destinationDescription ?? "").trim();
+        const destinationNom = destinationDescription.split(/\s*(?:-|→)\s*/).pop()?.trim() ?? "";
+        const arrivee = ville(l.villeArrivee ?? l.destination, l.villeArriveeId ?? l.destinationId ?? codeArrivee, destinationNom);
+        const depart = ville(l.villeDepart ?? l.origine, l.villeDepartId ?? l.origineId ?? codeDepart);
+        const prix = prixLigne(l);
+        return {
+            id: l.objectId,
+            code: l.code ?? null,
+            // Pour l'API publique, le nom de la ligne est la destination.
+            nom: arrivee?.name || l.villeArriveeNom || destinationNom || l.nom || l.name || "",
+            // Le libellé court public correspond à la description de la ligne.
+            libelleCourt: l.description ?? l.descriptionLigne ?? l.Destination ?? l.libelleCourt ?? l.libelle ?? "",
+            ...(prix != null ? { price: prix } : {}),
+            distanceKm: l.distanceKm ?? null,
+            dureeMinutes: l.dureeMinutes ?? null,
+            retourActif: l.retourActif !== false,
+            villeDepart: depart ?? l.villeDepart ?? l.origine ?? null,
+            villeArrivee: arrivee ?? l.villeArrivee ?? l.destination ?? null,
+        };
+    })
+        .sort((a, b) => a.nom.localeCompare(b.nom));
+    res.json(lignes);
 }));
 /** Villes de départ et d'arrivée desservies par les coopératives accessibles. */
 apiPubliqueRouter.get("/villes", ah(async (req, res) => {

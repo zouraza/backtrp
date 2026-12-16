@@ -74,7 +74,10 @@ export async function personnesDe(o) {
                 findAllParse("CppChauffeur", { cooperativeId: o.cooperativeId }),
                 findAllParse("CppMembreBureau", { cooperativeId: o.cooperativeId }),
             ]);
-            return [...mb.filter((m) => m.actif !== false).map((m) => ({ type: "MEMBRE", id: m.objectId, nom: `${m.prenom ?? ""} ${m.nom ?? ""}`.trim(), fonction: FONCTION[String(m.fonction ?? "AUTRE")] ?? String(m.fonction ?? "AUTRE") })), ...ch.filter((c) => String(c.statut ?? "ACTIF") !== "INACTIF").map((c) => ({ type: "CHAUFFEUR", id: c.objectId, nom: `${c.prenom ?? ""} ${c.nom ?? ""}`.trim(), fonction: FONCTION[String(c.fonction ?? "CHAUFFEUR")] ?? String(c.fonction ?? "CHAUFFEUR") }))];
+            return [
+                ...mb.filter((m) => m.actif !== false).map((m) => ({ type: "MEMBRE", id: m.objectId, nom: `${m.prenom ?? ""} ${m.nom ?? ""}`.trim(), fonction: FONCTION[String(m.fonction ?? "AUTRE")] ?? String(m.fonction ?? "AUTRE") })),
+                ...ch.filter((c) => String(c.statut ?? "ACTIF") !== "INACTIF").map((c) => ({ type: "CHAUFFEUR", id: c.objectId, nom: `${c.prenom ?? ""} ${c.nom ?? ""}`.trim(), fonction: FONCTION[String(c.fonction ?? "CHAUFFEUR")] ?? String(c.fonction ?? "CHAUFFEUR") })),
+            ];
         }
         const [ch, mb] = await Promise.all([
             prisma.chauffeur.findMany({ where: { cooperativeId: o.cooperativeId, statut: "ACTIF" }, orderBy: [{ nom: "asc" }] }),
@@ -277,7 +280,11 @@ async function verifierMembres(o, membres) {
 equipesRouter.get("/equipe/modeles", gerer, ah(async (req, res) => {
     const o = await proprietaireDe(req);
     if (isParseAuthConfigured()) {
-        const rows = await findAllParse("ModeleEquipe", { ...(o.cooperativeId ? { cooperativeId: o.cooperativeId } : {}), ...(o.partenaireId ? { partenaireId: o.partenaireId } : {}), ...(o.organisationId ? { organisationId: o.organisationId } : {}) });
+        const rows = await findAllParse("ModeleEquipe", {
+            ...(o.cooperativeId ? { cooperativeId: o.cooperativeId } : {}),
+            ...(o.partenaireId ? { partenaireId: o.partenaireId } : {}),
+            ...(o.organisationId ? { organisationId: o.organisationId } : {}),
+        });
         return res.json(rows.sort((a, b) => String(a.nom ?? a.name ?? "").localeCompare(String(b.nom ?? b.name ?? ""))).map((m) => ({ ...m, id: m.objectId, nom: m.nom ?? m.name ?? "", _count: { taches: 0 }, pointVente: null })));
     }
     res.json(await prisma.modeleEquipe.findMany({ where: { ...where(o), ...(pvParam(req) ? { pointVenteId: pvParam(req) } : {}) }, include: { _count: { select: { taches: true } }, pointVente: { select: { id: true, nom: true } } }, orderBy: { nom: "asc" } }));
@@ -340,9 +347,16 @@ equipesRouter.get("/equipe/taches", gerer, ah(async (req, res) => {
     const du = parseDay(String(req.query.du ?? dayKey(new Date())));
     const au = parseDay(String(req.query.au ?? dayKey(du)));
     if (isParseAuthConfigured()) {
-        const rows = await findAllParse("TacheEquipe", { ...(o.cooperativeId ? { cooperativeId: o.cooperativeId } : {}), ...(o.partenaireId ? { partenaireId: o.partenaireId } : {}), ...(o.organisationId ? { organisationId: o.organisationId } : {}) });
+        const rows = await findAllParse("TacheEquipe", {
+            ...(o.cooperativeId ? { cooperativeId: o.cooperativeId } : {}),
+            ...(o.partenaireId ? { partenaireId: o.partenaireId } : {}),
+            ...(o.organisationId ? { organisationId: o.organisationId } : {}),
+        });
         const dateValue = (v) => v && typeof v === "object" && "iso" in v ? String(v.iso ?? "") : String(v ?? "");
-        return res.json(rows.filter((t) => { const d = dateValue(t.date).slice(0, 10); return d >= dayKey(du) && d <= dayKey(au); }).sort((a, b) => dateValue(a.date).localeCompare(dateValue(b.date)) || String(a.debut ?? "").localeCompare(String(b.debut ?? ""))).map((t) => ({ ...t, id: t.objectId, date: dateValue(t.date).slice(0, 10), modele: null, affectations: Array.isArray(t.affectations) ? t.affectations : [] })));
+        return res.json(rows
+            .filter((t) => { const d = dateValue(t.date).slice(0, 10); return d >= dayKey(du) && d <= dayKey(au); })
+            .sort((a, b) => dateValue(a.date).localeCompare(dateValue(b.date)) || String(a.debut ?? "").localeCompare(String(b.debut ?? "")))
+            .map((t) => ({ ...t, id: t.objectId, date: dateValue(t.date).slice(0, 10), modele: null, affectations: Array.isArray(t.affectations) ? t.affectations : [] })));
     }
     res.json(await prisma.tacheEquipe.findMany({ where: { ...where(o), date: { gte: du, lte: au }, ...(pvParam(req) ? { pointVenteId: pvParam(req) } : {}) }, include: tacheInclude, orderBy: [{ date: "asc" }, { debut: "asc" }, { libelle: "asc" }] }));
 }));
@@ -425,7 +439,13 @@ equipesRouter.post("/equipe/taches/:id/affectations", gerer, ah(async (req, res)
     if (!p)
         throw new HttpError(404, "Personne introuvable dans votre équipe.");
     if (isParseAuthConfigured()) {
-        const affectation = await createParse("AffectationEquipe", { tacheId: t.id, titulaireType: p.type, titulaireId: p.id, nom: p.nom, auteurNom: req.user?.displayName ?? req.user?.username ?? null });
+        const affectation = await createParse("AffectationEquipe", {
+            tacheId: t.id,
+            titulaireType: p.type,
+            titulaireId: p.id,
+            nom: p.nom,
+            auteurNom: req.user?.displayName ?? req.user?.username ?? null,
+        });
         return res.status(201).json({ ...affectation, id: affectation.objectId });
     }
     const motif = await empechement(o, t, p.type, p.id);
@@ -454,7 +474,9 @@ equipesRouter.get("/equipe/mois", gerer, ah(async (req, res) => {
     const o = await proprietaireDe(req);
     const { m, n, debut, fin } = mois(req);
     if (isParseAuthConfigured()) {
-        const rows = await findAllParse("TacheEquipe", { ...(o.cooperativeId ? { cooperativeId: o.cooperativeId } : {}) });
+        const rows = await findAllParse("TacheEquipe", {
+            ...(o.cooperativeId ? { cooperativeId: o.cooperativeId } : {}),
+        });
         const iso = (v) => v && typeof v === "object" && "iso" in v ? String(v.iso ?? "") : String(v ?? "");
         const jours = Array.from({ length: n }, (_, i) => ({ jour: i + 1, taches: 0, prevus: 0, affectes: 0, couleurs: [] }));
         for (const t of rows) {

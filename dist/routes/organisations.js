@@ -4,7 +4,6 @@
  */
 import { Router } from "express";
 import { randomBytes } from "node:crypto";
-import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { HttpError, requireAuth, requireRole } from "../auth.js";
@@ -62,6 +61,31 @@ const orgSchema = z
 })
     .refine((o) => o.type !== "GARE" || !!o.arretId, { message: "Une organisation de type gare doit être reliée à une gare (arrêt).", path: ["arretId"] });
 organisationsRouter.get("/organisations", requireRole("ADMIN"), ah(async (_req, res) => {
+    if (isParseAuthConfigured()) {
+        const [rows, coops, users] = await Promise.all([
+            findAllParse("Organisation"),
+            findAllParse("CppCooperative"),
+            findAllParse("_User", { role: "ORGANISATION" }),
+        ]);
+        const rattachements = new Map();
+        for (const coop of coops)
+            for (const id of Array.isArray(coop.organisationIds) ? coop.organisationIds : [])
+                rattachements.set(String(id), (rattachements.get(String(id)) ?? 0) + 1);
+        return res.json(rows.map((o) => ({
+            id: o.objectId,
+            nom: String(o.nom ?? ""),
+            sigle: typeof o.sigle === "string" ? o.sigle : null,
+            type: o.type,
+            description: typeof o.description === "string" ? o.description : null,
+            telephone: typeof o.telephone === "string" ? o.telephone : null,
+            email: typeof o.email === "string" ? o.email : null,
+            arretId: typeof o.arretId === "string" ? o.arretId : null,
+            arret: null,
+            actif: o.actif !== false,
+            commissions: [],
+            _count: { rattachements: rattachements.get(o.objectId) ?? 0, users: users.filter((u) => u.organisationId === o.objectId).length },
+        })).filter((o) => o.nom).sort((a, b) => a.nom.localeCompare(b.nom)));
+    }
     await synchroniserOrganisationParse();
     res.json(await prisma.organisation.findMany({
         include: {
@@ -303,29 +327,62 @@ const coopSchema = z.object({
     username: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,40}$/, "Identifiant : 3 à 40 caractères (lettres, chiffres, . _ -)."),
 });
 async function checkOrgs(ids) {
-    const n = await prisma.organisation.count({ where: { id: { in: ids } } });
-    if (n !== new Set(ids).size)
-        throw new HttpError(400, "Organisation de rattachement introuvable.");
+    const uniques = [...new Set(ids)];
+    if (!isParseAuthConfigured()) {
+        const n = await prisma.organisation.count({ where: { id: { in: uniques } } });
+        if (n !== uniques.length)
+            throw new HttpError(400, "Organisation de rattachement introuvable.");
+        return;
+    }
+    const rows = await findAllParse("Organisation");
+    if (rows.filter((row) => uniques.includes(row.objectId)).length !== uniques.length)
+        throw new HttpError(400, "Organisation de rattachement introuvable dans Parse.");
 }
 organisationsRouter.post("/cooperatives", requireRole("ADMIN"), ah(async (req, res) => {
     const d = coopSchema.parse(req.body);
     await checkOrgs(d.organisationIds);
     const motDePasse = motDePasseTemporaire();
-    const passwordHash = await bcrypt.hash(motDePasse, 10);
-    const coop = await prisma.$transaction(async (tx) => {
-        const c = await tx.cooperative.create({ data: { name: d.name, sigle: d.sigle ?? null, phone: d.phone ?? null, email: d.email ?? null, typesLignes: [...new Set(d.typesLignes)], type: "Taxi-brousse" } });
-        await tx.user.create({ data: { username: d.username, displayName: d.name, role: "COOPERATIVE", cooperativeId: c.id, passwordHash, mustChangePassword: true } });
-        if (d.organisationIds.length)
-            await tx.rattachement.createMany({ data: [...new Set(d.organisationIds)].map((organisationId) => ({ organisationId, cooperativeId: c.id })) });
-        return c;
+    const coop = await createParse("CppCooperative", {
+        name: d.name,
+        sigle: d.sigle ?? null,
+        phone: d.phone ?? null,
+        email: d.email ?? null,
+        type: "Taxi-brousse",
+        typesLignes: JSON.stringify([...new Set(d.typesLignes)]),
+        organisationIds: [...new Set(d.organisationIds)],
+        venteEnLigneActive: false,
     });
-    res.status(201).json({ id: coop.id, name: coop.name, username: d.username, motDePasseTemporaire: motDePasse });
+    await createParse("_User", {
+        username: d.username,
+        password: motDePasse,
+        displayName: d.name,
+        fullName: d.name,
+        role: "COOPERATIVE",
+        cooperativeId: coop.objectId,
+        cooperativeNom: d.name,
+        mustChangePassword: true,
+        actif: true,
+        active: true,
+        isActive: true,
+        disabled: false,
+        isDisabled: false,
+        blocked: false,
+    });
+    res.status(201).json({ id: coop.objectId, name: d.name, username: d.username, motDePasseTemporaire: motDePasse, parseObjectId: coop.objectId });
 }));
 organisationsRouter.put("/cooperatives/:id/rattachements", requireRole("ADMIN"), ah(async (req, res) => {
     const cooperativeId = String(req.params.id);
+    const { organisationIds } = z.object({ organisationIds: z.array(z.string()) }).parse(req.body);
+    if (isParseAuthConfigured()) {
+        const coop = (await findAllParse("CppCooperative", { objectId: cooperativeId }))[0];
+        if (!coop)
+            throw new HttpError(404, "Coopérative introuvable dans Parse.");
+        await checkOrgs(organisationIds);
+        await updateParse("CppCooperative", cooperativeId, { organisationIds: [...new Set(organisationIds)] });
+        return res.json({ ok: true, parseObjectId: cooperativeId });
+    }
     if (!(await prisma.cooperative.findUnique({ where: { id: cooperativeId } })))
         throw new HttpError(404, "Coopérative introuvable.");
-    const { organisationIds } = z.object({ organisationIds: z.array(z.string()) }).parse(req.body);
     await checkOrgs(organisationIds);
     // Plafond : commissions CPP + commissions des organisations après changement
     const orgs = await prisma.organisation.findMany({ where: { id: { in: organisationIds }, actif: true }, include: { commissions: { where: { OR: [{ cooperativeId }, { cooperativeId: null }] } } } });
