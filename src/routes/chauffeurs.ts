@@ -24,7 +24,9 @@ chauffeursRouter.get(
   ah(async (req, res) => {
     const { skip, take, page, pageSize } = pagination(req);
     const search = searchParam(req);
-    const cooperativeId = req.user?.cooperativeId;
+    // Un administrateur peut cibler une coopérative avec ?cooperativeId=… ;
+    // les autres rôles restent limités à leur propre coopérative.
+    const cooperativeId = coopScope(req).cooperativeId;
     if (cooperativeId && isParseAuthConfigured()) {
       type ParseChauffeur = ParseObject & Record<string, any>;
       const rows = (await findAllParse<ParseChauffeur>("CppChauffeur"))
